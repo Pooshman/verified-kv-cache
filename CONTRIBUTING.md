@@ -1,6 +1,6 @@
 # Working together
 
-Use GitHub Issues to decide who is doing what, branches to make changes, and pull requests to review them. Keep design decisions in the docs so both teammates can find them after a conversation.
+Use GitHub Issues to decide who is doing what and commits to record changes. Keep design decisions in the docs so both teammates can find them after a conversation. Branches and pull requests are optional when they help organize a change.
 
 ## Pick a task
 
@@ -18,15 +18,16 @@ Purush and Abdulaziz should agree on the [memory operations and error handling](
 
 The [onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7) tracks Abdulaziz's setup. His GitHub account is `abdulaziz1928`.
 
-## Make and review a change
+## Make a change
 
-1. Create a branch for the issue, such as `gpu/page-wrapper` or `proof/byte-prefix`.
-2. Make one change that the other person can understand and check.
-3. Run the checks relevant to that change.
-4. Open a pull request linked to the issue. Describe what changed, how you checked it, and what remains untested.
-5. Review the diff and check results before merging. Discuss shared-contract changes with the other teammate when needed.
+1. Pull the latest commits before starting.
+2. Make a focused change and run the relevant checks.
+3. Commit it with a message that explains the change, then push.
+4. Update its issue with the result and anything still unfinished.
 
-Pull requests do not require a GitHub approval to merge. Use them to inspect changes and keep a record of checks. Review with the other teammate when useful. See [repository settings](docs/evidence/repository-settings.md) for the full rules.
+Both teammates can push directly to `main`. No pull request or approval is required. Use a branch or pull request when you want to work separately or discuss a diff. Coordinate changes to shared types and contracts so your implementations fit together.
+
+[Repository settings](docs/evidence/repository-settings.md) records the current policy.
 
 ## Run checks
 
@@ -39,7 +40,7 @@ python3 scripts/check-docs.py
 
 [Setup](docs/setup.md) gives prerequisites and expected results. Run `bash scripts/check-flux.sh` on the pinned Linux installation when changing proof examples or their scripts. Run `bash scripts/check-gpu.sh` on an NVIDIA machine when changing the capability probe.
 
-Hosted CI is inactive. Record a short summary of local or Cortex check results in the pull request. Keep compilation, proof results, and GPU execution separate. A successful build does not prove that the manager handles memory correctly.
+Hosted CI is inactive. Record a short summary of local or Cortex check results in the commit or issue. Keep compilation, proof results, and GPU execution separate. A successful build does not prove that the manager handles memory correctly.
 
 The submitted proposal is frozen. When moving a shared document, update its links and leave a link at the old path. Run `python3 scripts/check-docs.py --self-test` when changing the documentation checker.
 

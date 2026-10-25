@@ -6,4 +6,4 @@ Keep code and proof claims separate. Name the files Rust compiled, the files Flu
 
 Keep handles private. Preserve ownership through partial failure and distinguish prepared capacity from completed valid data. Uncertain GPU completion cannot justify reuse. The CUDA wrapper and mapped-prefix proof are unfinished work.
 
-Use Issues for work and pull requests for review. Agree on ownership together. Do not invent deadlines, authorship, licensing, or evidence. Change access or enable CI and runners only within explicit authorization and a verified resource arrangement. Do not spend money or share credentials.
+Use Issues for work and commits for change history. Pull requests and teammate approvals are optional. Agree on ownership together. Do not invent deadlines, authorship, licensing, or evidence. Change access or enable CI and runners only within explicit authorization and a verified resource arrangement. Do not spend money or share credentials.

@@ -8,11 +8,11 @@ The repository stays private. Use Issues for tasks and milestones to group them.
 
 Pull requests merge by squash, use the pull request title and body for the commit, and delete their source branch after merging. GitHub can suggest updating a branch. Automatic merging is disabled while checks run locally.
 
-The [main branch rule](https://github.com/Pooshman/verified-kv-cache/rules/25807328) requires pull requests and resolved review conversations. It does not require a GitHub approval or approval from someone other than the latest pusher. Changes can merge after their checks and source review without waiting for another GitHub account. The rule keeps linear history and blocks force pushes and branch deletion.
+The [main branch rule](https://github.com/Pooshman/verified-kv-cache/rules/25807328) keeps linear history and blocks force pushes and branch deletion. Both teammates can push normal commits directly to `main`. Pull requests and GitHub approvals are optional.
 
-The original one-peer approval requirement blocked repository setup. It was removed on October 24, 2026, following Purush's correction. Teammate review is useful for collaboration, but it is not a mandatory merge gate.
+The original required-approval and required-pull-request rules were removed on October 24, 2026, following Purush's correction. Use commit history and checks to record changes. Coordinate with the other teammate when useful, without a mandatory approval step.
 
-No automated status checks are required because no hosted job currently runs. Record local check commands and results in each pull request.
+No automated status checks are required because no hosted job currently runs. Record local check commands and results in the commit, issue, or optional pull request.
 
 ## Actions
 
