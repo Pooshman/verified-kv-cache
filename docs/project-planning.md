@@ -87,6 +87,10 @@ The current CLI lacks Projects access. Issues and milestones already work. Addin
 
 Use three different dates. The staff deadline is externally fixed when confirmed. An internal milestone date targets a demonstrable result. A research checkpoint date limits how long to investigate before deciding again. Keep these meanings clear.
 
+Purush reported an approximate range of five to ten hours per week on October 24, adjustable for project needs and deadlines. Use five hours per person as the provisional scheduling baseline and treat additional hours as optional capacity, not assumed availability. Abdulaziz must still agree to his own hours and review windows. This gives a provisional baseline of ten team-hours per week, not ten hours of parallel work for each person.
+
+A trial five-hour budget per person is 45 minutes of shared planning and integration, 30 minutes of teammate review, three hours for the main task and its written evidence, and 45 minutes held for unexpected work. This is a proposed allocation, not a time log. At this capacity, the first week's target is one bounded, checked result per person and a shared interface check. Completing the entire A/B/C lifecycle in that week is not yet a credible forecast. If setup consumes the task budget, record that result and replan rather than treating setup as free.
+
 At planning time, each person states available focused hours after other coursework. Count review, meetings, documentation, setup, experiments, and writing within those hours. Plan only part of that capacity initially, for example about two-thirds, and leave the rest for debugging and integration. This fraction is a heuristic, not an empirical guarantee. Track elapsed effort and revise after the first cycle.
 
 Work backward from the real submission date. Reserve the final period for a complete draft, teammate reproduction, missing evidence, presentation, and packaging. Aim for a full rough draft before the final week if the remaining calendar allows. Put the first integrated lifecycle much earlier. Do not use December 12, the DSMLP access estimate, as the course due date.
@@ -142,6 +146,6 @@ Nine external primary documents were opened, plus the local proposal and project
 
 The central ACM policy URL returned HTTP 403 both in the web reader and Cortex's personal fetch. The directly opened CCS artifact call supplied the needed criteria instead. There is no resulting gap in the recommendation. No source supplies an optimal meeting length, task count, or schedule for this exact team.
 
-Current gaps that affect dates are staff delivery requirements, tracked in the [existing issue](https://github.com/Pooshman/verified-kv-cache/issues/8), and each teammate's available hours and review windows. Research and implementation feasibility remain early tasks, not assumed successes. Nothing here changes issue ownership, creates meetings, schedules reminders, or changes the agreed scope.
+Current gaps that affect dates are staff delivery requirements, tracked in the [existing issue](https://github.com/Pooshman/verified-kv-cache/issues/8), and Abdulaziz's agreement to his hours and both teammates' review windows. Purush's reported range is recorded above. Research and implementation feasibility remain early tasks, not assumed successes. Nothing here changes issue ownership, creates meetings, schedules reminders, or changes the agreed scope.
 
 The Anchor before you generate principle led us to retain the submitted proposal and course questions as the planning boundary. Sequence work into verifiable units led us to use checked lifecycle milestones instead of module-completion percentages.
