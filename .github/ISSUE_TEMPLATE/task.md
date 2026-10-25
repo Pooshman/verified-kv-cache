@@ -6,12 +6,14 @@ labels: ''
 assignees: ''
 ---
 
-What problem does this solve?
+## Problem and result
 
-What concrete result finishes this task?
+What problem does this solve, and what concrete result finishes it?
 
-What does it depend on?
+## Dependencies and checks
 
-How will we check it?
+What must exist first? Which command or demonstration establishes completion?
 
-Who will own it once we agree?
+## Ownership
+
+Choose one owner together. Name any shared contract or review needed.

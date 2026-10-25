@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="610" viewBox="0 0 800 610" role="img" aria-labelledby="title desc">
+  <title id="title">Proposed KV-cache architecture</title>
+  <desc id="desc">Engine requests feed request records with ownership and byte bounds. Flux checks their contracts. Contiguous virtual ranges map through a trusted CUDA VMM wrapper to physical GPU pages. The manager and adapter are not implemented.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#475569" stroke-width="1.5"/></marker>
+  </defs>
+  <rect width="800" height="610" rx="12" fill="#f8fafc"/>
+  <g font-family="system-ui, sans-serif" fill="#0f172a" text-anchor="middle">
+    <text x="400" y="36" font-size="21" font-weight="600">Proposed architecture</text>
+    <text x="400" y="61" font-size="15" fill="#475569">Manager and engine adapter are not implemented</text>
+    <g stroke="#94a3b8" stroke-width="1.5" fill="#fff">
+      <rect x="205" y="84" width="390" height="58" rx="8"/>
+      <rect x="205" y="174" width="390" height="70" rx="8"/>
+      <rect x="205" y="276" width="390" height="58" rx="8"/>
+      <rect x="205" y="380" width="390" height="70" rx="8" fill="#fff7ed" stroke="#c2410c"/>
+      <rect x="205" y="492" width="112" height="58" rx="8"/>
+      <rect x="344" y="492" width="112" height="58" rx="8"/>
+      <rect x="483" y="492" width="112" height="58" rx="8"/>
+      <rect x="24" y="174" width="150" height="70" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+    </g>
+    <g font-size="18">
+      <text x="400" y="119">Engine requests and model layout</text>
+      <text x="400" y="203">Request records</text>
+      <text x="400" y="226" font-size="16">Ownership and byte bounds</text>
+      <text x="400" y="312">Contiguous virtual address ranges</text>
+      <text x="400" y="409">Trusted CUDA VMM wrapper</text>
+      <text x="400" y="432" font-size="16">Driver, kernel, and completion assumptions</text>
+      <text x="261" y="527">Page P0</text><text x="400" y="527">Page P1</text><text x="539" y="527">Page P2</text>
+      <text x="99" y="204" fill="#1d4ed8">Flux</text><text x="99" y="227" font-size="15">Checks contracts</text>
+    </g>
+    <text x="400" y="579" font-size="16" fill="#475569">Physical GPU pages, cleared before exposure to a new owner</text>
+  </g>
+  <g stroke="#475569" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M400 142V171"/><path d="M400 244V273"/><path d="M400 334V377"/>
+    <path d="M400 450V470H261V489"/><path d="M400 450V489"/><path d="M400 470H539V489"/>
+    <path d="M174 209H202" stroke="#2563eb" stroke-dasharray="4 3"/>
+  </g>
+  <path d="M185 361H615" stroke="#c2410c" stroke-dasharray="6 4"/>
+</svg>

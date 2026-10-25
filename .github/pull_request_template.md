@@ -1,7 +1,13 @@
-What changed, and why?
+## Change
 
-Which issue does this address?
+What problem does this solve, and what behavior changes?
 
-What exact checks ran, and what did they establish?
+Closes #
 
-What remains unproved or trusted?
+## Evidence
+
+List exact commands and observed results. Distinguish CPU, Flux, negative controls, and GPU execution. Link retained experiment outputs where relevant.
+
+## Contracts and limits
+
+Which assumptions or contracts changed? What remains trusted, unproved, or untested?
