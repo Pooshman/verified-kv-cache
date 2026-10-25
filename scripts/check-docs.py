@@ -54,7 +54,6 @@ def destinations(text):
     definitions = {k.casefold(): v for k, v in definitions.items()}
     for value in definitions.values():
         yield value
-    # Code spans are not Markdown links. Preserve link text and destinations elsewhere.
     text = re.sub(r"(`+).*?\1", "", text)
     for match in re.finditer(r'!?\[[^\]\n]*\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+["\'][^\n]*?["\'])?\s*\)', text):
         yield match[1].strip("<>")
