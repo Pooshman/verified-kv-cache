@@ -13,6 +13,7 @@ Start with [setup](setup.md) to run an available check. The manager is not imple
 - [CONTRIBUTING](../CONTRIBUTING.md) owns the shared task and review workflow.
 - [Development hosts](development/hosts.md) records Cortex commands and teammate machine constraints.
 - [DSMLP request](development/dsmlp.md) records the submitted campus access request.
+- [Repository settings](evidence/repository-settings.md) explains merge, review, and Actions policy.
 - [Environment evidence](evidence/environment.md) records what actually ran and its limits.
 
 ## Read the research background
