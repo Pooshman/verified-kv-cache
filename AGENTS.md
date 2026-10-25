@@ -1,9 +1,9 @@
 # Project assistance
 
-This is Purush and his partner's coursework project. Read README.md and docs/design.md first. Their latest instructions set the scope. Setup, probes, and explicitly requested examples are allowed; do not infer permission to implement the whole manager from a design discussion.
+Read [README](README.md), [the lifecycle design](docs/design/overview.md), and [CONTRIBUTING](CONTRIBUTING.md) first. Follow the latest teammate instructions. Setup, probes, and requested examples are allowed. A design discussion does not authorize implementing the whole manager.
 
-Keep code and proof claims separate. Say which files Rust compiled, which Flux checked, which negative controls were rejected, and which behaviors ran on an NVIDIA GPU. Never call a smoke test a verified manager. Keep trusted contracts explicit.
+Keep code and proof claims separate. Name the files Rust compiled, the files Flux checked, the negative controls rejected, and the behavior run on an NVIDIA GPU. The [trust boundary](docs/design/trust-boundary.md) owns the guarantee and assumption reference. A smoke test is not a verified manager.
 
-Use GitHub Issues for work, source documents for design, and pull requests for review. Do not duplicate task status in Markdown. Agree on task ownership with both teammates. Send invitations or change repository access only with explicit user authorization. Do not spend money or share credentials. Do not add hosted CI or a shared-machine runner without a concrete need and an authorized access/cost arrangement.
+Keep handles private. Preserve ownership through partial failure and distinguish prepared capacity from completed valid data. Uncertain GPU completion cannot justify reuse. The CUDA wrapper and mapped-prefix proof are unfinished work.
 
-Keep handles private, preserve ownership through partial failure, and distinguish prepared capacity from completed valid data. Uncertain GPU completion cannot justify reuse. The CUDA wrapper and mapped-prefix proof are unfinished project work.
+Use Issues for work and pull requests for review. Agree on ownership together. Do not invent deadlines, authorship, licensing, or evidence. Change access or enable CI and runners only within explicit authorization and a verified resource arrangement. Do not spend money or share credentials.
