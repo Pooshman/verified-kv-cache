@@ -1,8 +1,16 @@
-# Design
+# KV-cache manager design
 
-This is the proposed manager design. Only the byte-count examples in `proofs/` run today. The manager, mapping proof, and inference adapter are not implemented.
+This is the proposed manager design. Only the byte-count test cases in `tests/flux/` run today. The manager, mapping proof, and inference adapter are not implemented.
 
-[Memory model](#memory-layout) · [Rust interface](#proposed-rust-types) · [Flux contracts](#the-existing-flux-example) · [GPU test](#the-first-gpu-test)
+## Contents
+
+- [Memory layout and ownership](#memory-layout)
+- [Proposed Rust types](#proposed-rust-types) and [operation contracts](#operations-and-errors)
+- [What the Flux test checks](#the-existing-flux-example)
+- [The first GPU test](#the-first-gpu-test)
+- [Proof assumptions and remaining work](#what-still-needs-to-be-proved)
+- [Implementation sequence](#implementation-sequence)
+- [Evaluation and submission](#evaluation-and-submission)
 
 ## Memory layout
 
@@ -76,21 +84,7 @@ There must be no safe public `set_valid_len` that lets a caller claim unwritten 
 
 ## The existing Flux example
 
-A contract states what a function requires and promises. Flux checks the Rust body against it, assuming the contracts of called functions. [lengths.rs](../proofs/lengths.rs) defines:
-
-```rust
-#[flux::refined_by(v: int, p: int, r: int)]
-#[flux::invariant(v <= p)]
-#[flux::invariant(p <= r)]
-pub struct Lengths {
-    #[flux::field(usize[v])]
-    valid: usize,
-    #[flux::field(usize[p])]
-    prepared: usize,
-    #[flux::field(usize[r])]
-    reserved: usize,
-}
-```
+A contract states what a function requires and promises. Flux checks the Rust body against it, assuming the contracts of called functions. The [passing test](../tests/flux/pass/lengths.rs) is the complete executable example. It defines the `Lengths` fields and their Flux annotations in one place.
 
 `v`, `p`, and `r` name the values of the concrete Rust fields for the checker. They add no runtime counters. The invariants require `valid <= prepared <= reserved`. `usize` excludes negative runtime values, but arithmetic must still handle overflow.
 
@@ -104,7 +98,7 @@ The constructor returns `Lengths[0, 0, r]`. The reader returns `usize[v]`, exact
 
 `@v`, `@p`, and `@r` bind the old values. The new length `n` must be between the old valid length and prepared length. `&strg` allows the contract to describe a change to the borrowed object. `ensures` says the valid length becomes `n` while the other lengths stay unchanged.
 
-The Rust body assigns `n` to `valid`. This proves the numeric update, not that a GPU writer ran. In the manager this helper must stay private and require a writer-completion contract. [invalid_length.rs](../proofs/invalid_length.rs) deliberately returns `capacity + 1` despite promising a value within capacity. The check script requires the expected Flux refinement diagnostic, not an unrelated compiler or setup failure.
+The Rust body assigns `n` to `valid`. This proves the numeric update, not that a GPU writer ran. In the manager this helper must stay private and require a writer-completion contract. [invalid_length.rs](../tests/flux/fail/invalid_length.rs) deliberately returns `capacity + 1` despite promising a value within capacity. The check script requires the expected Flux refinement diagnostic, not an unrelated compiler or setup failure.
 
 ## The first GPU test
 
@@ -127,4 +121,49 @@ Track each physical allocation by identity while preparing it, using it, holding
 
 The proof assumes the CUDA driver, wrapper bodies, launch helpers, GPU kernels, and cleared-page inspection behave as specified. Kernels must respect supplied ranges, and completion contracts must be accurate. List every trusted function and test its behavior where possible. Do not trust the entire mapping-update operation to bypass the main proof. A passed test covers its executions, not every possible execution.
 
-Sources: [submitted proposal](proposal.pdf), [vAttention](https://arxiv.org/abs/2405.04437), [Vosti](https://arxiv.org/html/2609.38981v1), [CUDA virtual-memory API](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__VA.html), and [the pinned Flux source](https://github.com/flux-rs/flux/tree/1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4).
+## Implementation sequence
+
+The [submitted proposal](proposal.pdf) defines the full scope: a Rust manager, meaningful Flux checking, one inference-engine integration, realistic bug injection, and a performance comparison. The first GPU test is an early result, not the final project.
+
+We ask which ownership and address rules Rust and Flux can establish in the real CUDA-backed manager, and what overhead it introduces in an inference engine. A model that does not constrain the actual CUDA calls is insufficient.
+
+| Step | Result needed before moving on | Current work |
+|---|---|---|
+| Agree on the interface | Byte units, alignment, cache identity, ownership, and the success and failure states of each operation. Trace zero length, wrong-cache use, partial failure, uncertain completion, and destruction order. | [Shared contracts](https://github.com/Pooshman/verified-kv-cache/issues/1) |
+| Try one real page and one mapping proof | GPU allocation, mapping, clearing, readback, and cleanup; in parallel, Flux accepts a concrete mapping-address relation and rejects a wrong one. Inspect the engine's cache interface alongside these experiments. | [CUDA wrapper](https://github.com/Pooshman/verified-kv-cache/issues/2), [Flux mapping](https://github.com/Pooshman/verified-kv-cache/issues/3) |
+| Join them in the manager | The A/B/C test above uses exact physical pages. Every allocation retains an owner during setup, use, reuse, and quarantine. | [GPU reuse test](https://github.com/Pooshman/verified-kv-cache/issues/4) |
+| Cover error paths and misuse | Deterministic failures at allocation, mapping, access setup, clearing, completion, and cleanup. Test empty requests, exact capacity, capacity rejection, page boundaries, wrong-cache use, retirement orders, and repeated reuse. | [Failure tests](https://github.com/Pooshman/verified-kv-cache/issues/5) |
+| Connect an inference engine | A pinned original-cache baseline and adapter that supports prompt processing, token generation, growth, and retirement. | [Engine integration](https://github.com/Pooshman/verified-kv-cache/issues/6) |
+
+Keep unsafe CUDA calls in a small wrapper. Document each call's preconditions, result, failure meaning, and driver reference, including launch and wait helpers. Query page size on each GPU. The proposal's 2 MB observation and 300-line wrapper estimate are not implementation requirements.
+
+Investigate overflow, alignment, bounded accesses, reservation overlap, and exact allocation ownership. Identify which rules come from Flux, Rust, runtime checks, or trusted allocator contracts. If Flux cannot express a relation, demonstrate the limitation before choosing a smaller experiment, another representation, or a documented change to the claim. Verus is a fallback to assess, not an automatic rewrite. Do not promise driver-mapping introspection without checking the API.
+
+The engine and model are not selected. mistral.rs and Candle are candidates. Record model weights/version, tokenizer, numeric format, prompts, decoding settings, device, and key/value layout. Convert each layer's buffers into checked byte ranges. If GPU work outlives a function call, design its completion lifetime before allowing it to outlive a request borrow.
+
+The initial version excludes shared-prefix caching, multiple streams, background mapping, distributed serving, production deployment, and new attention kernels as a research contribution. Small test kernels are still needed. Related work and writing continue throughout implementation. Do not quietly remove promised integration or evaluation work if a feasibility experiment fails.
+
+## Evaluation and submission
+
+Compare vAttention, Vosti, and Flux with the actual result. Recheck novelty and vulnerability claims from the proposal rather than reporting them as established facts.
+
+| Question | Experiment and retained result |
+|---|---|
+| Does inference remain correct? | Compare the original and modified engine under controlled settings. Explain floating-point differences rather than silently weakening the correctness check. |
+| What does Flux establish? | Checked manager code, rejected incorrect examples, and an inventory of trusted, ignored, and unchecked code. Distinguish code from any separate model. |
+| Which bugs are caught? | Deliberately introduce a wrong address, oversized length, duplicate handle, skipped clearing, early validity update, early reuse, and lost allocation. Record Rust rejection, Flux rejection, runtime/test detection, or a missed bug. |
+| What does the manager cost? | Compare inference time and memory use on the same GPU and workload. Measure relevant mapping, clearing, and waiting costs separately where possible. |
+
+Use a deterministic backend to place failures, plus real GPU success tests. Do not destabilize hardware to force every driver error. Keep intentionally incorrect variants separate and distinguish expected rejection from unrelated build failures. Sanitizers provide additional checks where supported, with their limits recorded. Mutations in trusted code may bypass the proof.
+
+For performance, specify warmup, repetitions, GPU completion boundaries, and variability. Include small, page-boundary, longer, and unfavorable workloads that the implementation supports. Choose final run sizes after feasibility experiments establish their cost. Comparing a 4060 with a 5080 cannot isolate manager overhead. No speedup or zero-slowdown result is assumed.
+
+Save raw output with the source commit, exact command, inputs, configuration, versions, device, and seed where relevant. Generate figures and tables from those outputs. When runnable benchmarks exist, keep their reproduction commands beside the benchmark code. Report failed experiments and regressions too.
+
+Write the report alongside implementation. Cover the problem, related work, design, guarantees and assumptions, evaluation, and limitations. Package source, proof checks, incorrect examples, small inputs, pinned engine configuration, analysis, and reproduction instructions. Both teammates must understand the technical argument. Have the other teammate rerun key results before submission.
+
+The final deadline, report format, presentation, required submission files, and assistance rules still need a current staff source in the [requirements issue](https://github.com/Pooshman/verified-kv-cache/issues/8). Confirm disclosure, licensing, and any publication requirements before release. A public release or conference submission is a separate decision.
+
+## References
+
+[Submitted proposal](proposal.pdf), [vAttention](https://arxiv.org/abs/2405.04437), [Vosti](https://arxiv.org/html/2609.38981v1), [CUDA virtual-memory API](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__VA.html), and [the pinned Flux source](https://github.com/flux-rs/flux/tree/1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4).

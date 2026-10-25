@@ -1,6 +1,5 @@
 /target/
 /.tools/
-/proofs/target/
 *.rmeta
 *.rlib
 *.fluxmeta

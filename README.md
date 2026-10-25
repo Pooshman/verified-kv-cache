@@ -1,22 +1,14 @@
 # Verified KV-cache
 
-Rust ownership and Flux contracts for GPU key-value cache memory management.
+A Rust research project on growing and reusing GPU memory for language-model KV caches.
 
-[Proposal](docs/proposal.pdf) · [Design](docs/design.md) · [Setup](docs/setup.md) · [Research plan](docs/plan.md)
+The KV cache stores attention data from earlier tokens. Its memory grows as a request generates text and becomes reusable when that request finishes. We are investigating how Rust ownership and Flux contracts can keep that process correct, using CUDA virtual memory to add physical pages without moving the request's starting address.
 
-## Overview
+CSE 291Y, Fall 2026. [Original submitted proposal (PDF)](docs/proposal.pdf).
 
-A language model's key-value cache stores attention data from earlier tokens. Each generation request needs its own memory, which grows as the request produces more tokens. When a request finishes, the manager can reuse that memory for another request after waiting for GPU work to finish and clearing the old data.
+> Early development: the available code is a CUDA capability probe and two Flux test cases. The memory manager and inference-engine integration are not implemented yet.
 
-We are building a Rust manager based on [vAttention's](https://arxiv.org/abs/2405.04437) use of CUDA virtual memory. Physical GPU pages are added on demand while each request keeps a continuous virtual address range. We investigate how Rust ownership and [Flux](https://github.com/flux-rs/flux) can check page ownership, mapping addresses, and access bounds in the implementation.
-
-The research question is whether these checks can prevent incorrect growth and reuse while supporting an inference engine with acceptable overhead. The [design](docs/design.md) explains the proposed types, operations, and assumptions. The [plan](docs/plan.md) covers integration and evaluation.
-
-## Status
-
-Early development. The repository contains a CUDA capability probe and two small Flux examples. The memory manager, mapping proof, and engine adapter are not implemented yet.
-
-## Getting started
+## Run the current checks
 
 With Git, Rust through rustup, and Python 3.10 or later installed:
 
@@ -27,12 +19,23 @@ bash scripts/check-host.sh
 python3 scripts/check-docs.py
 ```
 
-These commands check formatting, compilation, Clippy, documentation links, and the unchanged proposal. They need no GPU. See [setup](docs/setup.md) for Flux on Linux, the NVIDIA probe, and recorded results.
+The Rust check exits successfully after formatting, compilation, and Clippy pass. The documentation check prints `PASS`. Neither command needs a GPU. Linux Flux installation and NVIDIA instructions are in the [development guide](CONTRIBUTING.md).
 
-## Development
+## Documentation and work
 
-The repository uses one Rust package. `src/` is reserved for the manager, `examples/` contains the CUDA probe, `proofs/` contains the executable Flux examples, and `scripts/` contains setup and check commands.
+| Task | Location |
+|---|---|
+| Install the tools, run Flux or GPU checks, or change code | [Development guide](CONTRIBUTING.md) |
+| Understand the memory model, Rust types, proof assumptions, and planned experiments | [Manager design and evaluation](docs/design.md) |
+| Choose a task or coordinate work with your teammate | [Project issues](https://github.com/Pooshman/verified-kv-cache/issues) |
 
-Use [Issues](https://github.com/Pooshman/verified-kv-cache/issues) for current work and [CONTRIBUTING](CONTRIBUTING.md) for the team workflow. The first implementation target is the [GPU memory-reuse test](docs/design.md#the-first-gpu-test).
+## Code and verification
 
-CSE 291Y, Fall 2026. The original [submitted proposal](docs/proposal.pdf) defines the project scope.
+| Artifact | What it does | How it is checked |
+|---|---|---|
+| [CUDA probe](examples/driver_probe.rs) | Queries the GPU, driver, virtual-memory support, and page size. No allocation or kernel runs. | `bash scripts/check-gpu.sh` on an NVIDIA host. |
+| [Passing Flux case](tests/flux/pass/lengths.rs) | Checks `valid <= prepared <= reserved` and numeric updates. | `bash scripts/check-flux.sh` must accept it. |
+| [Failing Flux case](tests/flux/fail/invalid_length.rs) | Deliberately returns a length beyond its stated capacity. | The same script must recognize its Flux refinement error. |
+| [Rust library](src/lib.rs) | Empty package for the future manager. | The host check builds the package; it does not verify a manager. |
+
+The project builds on [vAttention](https://arxiv.org/abs/2405.04437) and [Flux](https://github.com/flux-rs/flux). The [technical document](docs/design.md#references) lists research references. Build results, scalar Flux checks, and GPU capability queries establish different facts; none currently establishes safe cache reuse.

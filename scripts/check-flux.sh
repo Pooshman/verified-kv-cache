@@ -3,9 +3,9 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$kv_repo_root"
 mkdir -p .tools/proof-results
-flux --crate-type=lib proofs/lengths.rs --out-dir .tools/proof-results
+flux --crate-type=lib tests/flux/pass/lengths.rs --out-dir .tools/proof-results
 set +e
-flux --crate-type=lib proofs/invalid_length.rs --out-dir .tools/proof-results > .tools/proof-results/negative.txt 2>&1
+flux --crate-type=lib tests/flux/fail/invalid_length.rs --out-dir .tools/proof-results > .tools/proof-results/negative.txt 2>&1
 status=$?
 set -e
 if [ "$status" -eq 0 ]; then
