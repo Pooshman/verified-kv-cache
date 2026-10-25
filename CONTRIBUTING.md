@@ -24,9 +24,9 @@ The [onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7) t
 2. Make one change that the other person can understand and check.
 3. Run the checks relevant to that change.
 4. Open a pull request linked to the issue. Describe what changed, how you checked it, and what remains untested.
-5. Have the other teammate review it. Explain any changes to the shared contracts before merging.
+5. Review the diff and check results before merging. Discuss shared-contract changes with the other teammate when needed.
 
-The main branch requires a peer approval. A new push dismisses earlier approvals, and someone other than the latest pusher must approve. See [repository settings](docs/evidence/repository-settings.md) for the full rules.
+Pull requests do not require a GitHub approval to merge. Use them to inspect changes and keep a record of checks. Review with the other teammate when useful. See [repository settings](docs/evidence/repository-settings.md) for the full rules.
 
 ## Run checks
 
