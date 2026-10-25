@@ -4,6 +4,8 @@ CSE 291Y, Fall 2026. Build a vAttention-style GPU memory manager and investigate
 
 Start with [the one-page design](docs/design.md). [The type walkthrough](docs/types-and-contracts.md) explains each Rust object and the first Flux contracts. [Team workflow](docs/team.md) says where work and decisions belong. [Setup](docs/setup.md) gets a teammate to the first working checks.
 
+[The full project outline](docs/project-outline.md) maps the proposal to components, subtasks, dependencies, proof obligations, experiments, and delivery checks.
+
 [The planning research](docs/project-planning.md) proposes how to turn the research questions into evidence, milestones, and weekly team work. It is a discussion draft with primary sources, not agreed assignments or course deadlines.
 
 ## Current state
