@@ -1,19 +1,16 @@
 ---
-name: Project task
-about: One result the team can build and check
-title: ''
-labels: ''
-assignees: ''
+name: Task or experiment
+about: Plan a change or test a research question
 ---
 
-## Problem and result
+## Goal
 
-What problem does this solve, and what concrete result finishes it?
+What result are we trying to produce?
 
-## Dependencies and checks
+## Approach
 
-What must exist first? Which command or demonstration will show that the task is done?
+Describe the steps, dependencies, and relevant commands. For an experiment, include the comparison, inputs, machine, and run budget.
 
-## Ownership
+## Completion
 
-Choose one owner together. Name any shared contract or review needed.
+What output or behavior will show that this is done? For an experiment, say where the results will be saved.

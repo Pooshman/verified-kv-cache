@@ -2,6 +2,9 @@
 name = "verified-kv-cache"
 version = "0.1.0"
 edition = "2024"
+description = "Rust and Flux experiments for GPU KV-cache memory management"
+repository = "https://github.com/Pooshman/verified-kv-cache"
+readme = "README.md"
 publish = false
 
 [features]

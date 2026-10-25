@@ -1,19 +1,16 @@
 ---
 name: Bug
-about: Reproduce an observed failure
-title: ''
-labels: ''
-assignees: ''
+about: Report unexpected behavior
 ---
 
-## Observed and expected behavior
+## Reproduction
 
-What happened, and what did you expect?
+Give the command, minimal input, and commit.
 
-## Reproduce
+## Expected and actual behavior
 
-Give the commit, exact command, minimal input, and relevant tool or GPU versions. Include the diagnostic without credentials or unrelated logs.
+Describe the difference and include the relevant diagnostic.
 
-## Consequence
+## Environment
 
-Which behavior or claim does this invalidate? How will a fix be checked?
+Include the tool versions and, for GPU failures, device and driver details. Omit credentials and unrelated logs.

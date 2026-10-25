@@ -2,6 +2,8 @@
 
 This is the proposed manager design. Only the byte-count examples in `proofs/` run today. The manager, mapping proof, and inference adapter are not implemented.
 
+[Memory model](#memory-layout) · [Rust interface](#proposed-rust-types) · [Flux contracts](#the-existing-flux-example) · [GPU test](#the-first-gpu-test)
+
 ## Memory layout
 
 A request is one text-generation job. It reserves a range of virtual addresses without allocating physical pages for the whole range. CUDA mappings connect those addresses to physical GPU pages as the request grows.
@@ -105,6 +107,8 @@ The constructor returns `Lengths[0, 0, r]`. The reader returns `usize[v]`, exact
 The Rust body assigns `n` to `valid`. This proves the numeric update, not that a GPU writer ran. In the manager this helper must stay private and require a writer-completion contract. [invalid_length.rs](../proofs/invalid_length.rs) deliberately returns `capacity + 1` despite promising a value within capacity. The check script requires the expected Flux refinement diagnostic, not an unrelated compiler or setup failure.
 
 ## The first GPU test
+
+![A and B use separate physical pages. A adds a page as it grows. After A finishes, C gets page 0 after clearing; B keeps page 1 throughout.](assets/memory-reuse.svg)
 
 1. Give A physical page P0 and B physical page P1. Write different patterns identifying each request and byte offset.
 2. Map P2 immediately after P0 in A's virtual address range. Prepare it, write more data, and wait before increasing `valid`. Confirm A's existing data and B's data are unchanged.

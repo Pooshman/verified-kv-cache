@@ -1,84 +1,98 @@
-# Run the available checks
+# Development setup
 
-The repository is private. Use your own GitHub access and clone. GitHub confirmed Abdulaziz's active Write access on October 24, 2026. Machine-specific instructions are below.
+Choose the checks your machine supports. The Rust package and documentation checks need no GPU.
 
-## Check Rust on a CPU machine
+| Check | Requirements | Command |
+|---|---|---|
+| Rust | Git, rustup | `bash scripts/check-host.sh` |
+| Documentation | Python 3.10 or later | `python3 scripts/check-docs.py` |
+| Flux | Linux x86_64, rustup, C/C++ build tools, curl, unzip, tar | `bash scripts/check-flux.sh` after installation below |
+| NVIDIA capability | Linux, NVIDIA GPU and driver | `bash scripts/check-gpu.sh` |
 
-Install Git and Rust through rustup, then run:
+## Clone and check
+
+Use your own GitHub access to this private repository:
 
 ```sh
 git clone https://github.com/Pooshman/verified-kv-cache.git
 cd verified-kv-cache
 bash scripts/check-host.sh
-```
-
-The command exits successfully after rustfmt, Cargo check, and Clippy finish. It uses Rust 1.98.0 with rustfmt and Clippy from `rust-toolchain.toml`, and dependencies from `Cargo.lock`. It needs no GPU. The manager is not implemented, so this check confirms that the Rust tools can build the current package.
-
-## Check documentation
-
-Install Python 3.10 or later. From the clone, run:
-
-```sh
 python3 scripts/check-docs.py
 ```
 
-Expect `PASS` and the number of Markdown files checked. This checks repository-relative links, heading anchors, referenced files, SVG syntax, and the original proposal hash. It does not check external websites or how a page looks. To exercise the checker's positive and negative fixtures, run `python3 scripts/check-docs.py --self-test`.
+The Rust check runs rustfmt, Cargo check, and Clippy using `rust-toolchain.toml` and `Cargo.lock`. The documentation check prints `PASS` after checking local links, heading anchors, SVG syntax, and the original proposal's hash. It does not crawl external websites. Run `python3 scripts/check-docs.py --self-test` when changing that checker.
 
 ## Flux on Linux x86_64
 
-With rustup, git, curl, unzip, tar, and a C/C++ build environment available, run `bash scripts/setup-flux.sh`. Then run `bash scripts/check-flux.sh`.
+Install and run the pinned tools from the repository root:
 
-Flux is pinned to commit `1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4` and its own `nightly-2026-10-22` toolchain. It builds in `.tools/flux-src`; its sysroot and commands remain project-local. `scripts/env.sh` selects those commands without changing your global default toolchain. Rustup may install the additional pinned compiler in its existing toolchain store.
+```sh
+bash scripts/setup-flux.sh
+bash scripts/check-flux.sh
+```
 
-Z3 5.3.1 and the Linux liquid-fixpoint binary are downloaded from upstream and checked against pinned SHA-256 digests. The fixpoint upstream URL is called `nightly` and can change; a changed asset fails the digest check. Do not remove that check to make setup continue. Update and reverify the pin deliberately if upstream retires the asset. The Z3 binary targets glibc 2.39; older Linux systems need a separately checked solver build. Cortex is the tested Linux target.
+Flux must accept `proofs/lengths.rs` and reject `proofs/invalid_length.rs` with the expected refinement error. The script returns success only after both results. An ordinary compiler error or missing tool does not count as expected rejection. Outputs stay under ignored `.tools/proof-results`.
 
-On a Mac, run the Rust checks locally and use Cortex for Flux. Native Mac Flux installation is not included in this pinned installer.
+The downloaded Z3 binary requires glibc 2.39 or later. Older Linux systems need a separately checked solver build. On macOS, use the host checks locally and run Flux on Cortex.
 
-## Query an NVIDIA GPU
+<details>
+<summary>Toolchain versions and installation details</summary>
 
-On Linux with an NVIDIA GPU and a working CUDA driver, run:
+The Rust package uses Rust 1.98.0. Flux is pinned to commit `1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4` and uses nightly-2026-10-22. Flux builds under `.tools/flux-src`; `scripts/env.sh` selects its project-local commands and sysroot without changing your default toolchain. Rustup may add the pinned compiler to its existing toolchain store.
+
+Z3 5.3.1 and liquid-fixpoint downloads have pinned SHA-256 checks in `scripts/setup-flux.sh`. The fixpoint asset URL is named `nightly` and can change. A changed download must fail its hash check. Update and reverify the pin deliberately if upstream replaces it. Native macOS Flux installation is not included in this installer.
+
+</details>
+
+## NVIDIA capability probe
+
+On a Linux machine with a working NVIDIA driver:
 
 ```sh
 nvidia-smi
 bash scripts/check-gpu.sh
 ```
 
-The probe prints the device, driver API version, VMM support, and minimum allocation granularity. It uses dynamic driver loading and does not require a CUDA toolkit to compile this probe. It allocates no KV pages and runs no kernel. If `vmm_supported` is zero, this GPU does not report the virtual-memory support the manager needs. Use the page size reported by the current GPU, rather than copying another machine's value.
+The probe prints `device`, `driver_api`, `vmm_supported`, and `minimum_page_bytes`. It queries the driver, allocates no pages, and runs no kernels. Compiling this probe needs no CUDA toolkit. A zero `vmm_supported` means the GPU does not report the virtual-memory capability the manager needs. Use the page size reported by each device.
 
-Record the actual device result in the [onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7). Campus access is tracked in the [DSMLP issue](https://github.com/Pooshman/verified-kv-cache/issues/9).
+<details>
+<summary>RTX 4060 and RTX 5080 compatibility</summary>
 
-## Interpret results
+Cortex's RTX 4060 has compute capability 8.9. Abdulaziz's reported RTX 5080 is Blackwell, compute capability 12.0. Passing the driver probe does not establish that an engine or kernel binary runs on both GPUs. When adding kernels, use toolkit and compilation targets that support the actual devices. The Cargo `cuda12000` driver-binding feature is not an instruction to install CUDA 12.0 on the 5080.
 
-The Rust check builds the package. Flux checks the example's byte-count rules. The CUDA probe queries device capabilities. None of these checks allocates or reuses memory for a request. The observations below record the current results. [The design](design.md) explains the intended proof and its assumptions.
+References: [NVIDIA GPU table](https://developer.nvidia.com/cuda/gpus), [Blackwell compatibility guide](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html).
+
+</details>
 
 ## Development machines
 
-Purush uses Cortex at `/home/pooshman/src/verified-kv-cache`. From his Mac, run:
+| Machine | State | Follow-up |
+|---|---|---|
+| Cortex, RTX 4060 Laptop | Host, Flux, and capability checks have passed. | Commands below. |
+| Abdulaziz's RTX 5080 server | GPU is reported; OS, driver, and tools are unverified. GitHub Write access is active as `abdulaziz1928`. | [Onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7). |
+| DSMLP | Application submitted; allocation pending. | [Access issue](https://github.com/Pooshman/verified-kv-cache/issues/9). |
+
+Use separate accounts and clones on shared hardware. Agree on access to Abdulaziz's server with him. DSMLP application details stay in its issue; each teammate needing access submits their own request.
+
+<details>
+<summary>Run Cortex checks from Purush's Mac</summary>
 
 ```sh
 node ~/.life-os-client/current/tools/cortex-run/cortex-run.mjs 'cd /home/pooshman/src/verified-kv-cache && bash scripts/check-host.sh'
 ```
 
-Replace the final script with `scripts/check-gpu.sh` or `scripts/check-flux.sh` for those checks. The ignored `.tools/cortex-env.sh` selects Cortex's existing Rust paths. It is specific to that machine.
+Replace the final script with `scripts/check-flux.sh` or `scripts/check-gpu.sh`. The ignored `.tools/cortex-env.sh` selects Cortex's existing Rust paths and is specific to that machine.
 
-Abdulaziz has repository Write access as `abdulaziz1928` and reports an RTX 5080 home server. Its OS, driver, and tools remain unverified. If it runs Linux, use your own clone and the host, GPU, and Flux commands above. Record OS, driver API version, VMM support, and page size in the onboarding issue. Use separate accounts, clones, and branches on shared hardware. Access to Abdulaziz's machine must be agreed with him.
-
-The RTX 5080 is Blackwell, compute capability 12.0. Cortex's RTX 4060 is compute capability 8.9. The probe runs no kernels, so passing it does not establish that an engine binary will run on both GPUs. When adding kernels, use toolkit and compilation targets that support the actual devices. The `cuda12000` driver-binding feature is not an instruction to install CUDA 12.0 on the 5080. See [NVIDIA's GPU table](https://developer.nvidia.com/cuda/gpus) and [Blackwell compatibility guide](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html).
-
-Follow the DSMLP issue for application details and allocation status. Each teammate needing campus access must submit their own request.
+</details>
 
 ## Recorded results
 
-Observed October 24, 2026. These checks establish tool operation, not a verified manager.
+Observed October 24, 2026. These are tool and example checks, not a verified manager.
 
 | Check | Result |
 |---|---|
-| `bash scripts/check-host.sh` on Mac and Cortex | rustfmt, Cargo check, and Clippy passed with Rust 1.98.0. |
-| Cortex `bash scripts/check-flux.sh` | Five functions checked, zero trusted, zero ignored. The incorrect example was rejected with `E0999`, a refinement type error and unproved postcondition. |
-| Cortex `bash scripts/check-gpu.sh` | RTX 4060 Laptop, driver API 13020, VMM supported, minimum page 2,097,152 bytes. No allocation or kernel ran. |
+| Rust, Mac and Cortex | Formatting, Cargo check, and Clippy passed with Rust 1.98.0. |
+| Flux, Cortex | Five functions checked, zero trusted, zero ignored. The incorrect example produced `E0999`, a refinement error and unproved postcondition. Flux reported `1b04d5e6f8 (2026-10-23)`. |
+| NVIDIA probe, Cortex | RTX 4060 Laptop, driver API 13020, VMM supported, minimum page 2,097,152 bytes. No allocation or kernel ran. |
 
-Flux reported `flux 1b04d5e6f8 (2026-10-23)` with nightly-2026-10-22 and Z3 5.3.1. The script requires the expected refinement diagnostic. Ordinary compiler errors do not count as expected rejection. The current script saves outputs under ignored `.tools/proof-results`.
-
-Only `proofs/lengths.rs` and `proofs/invalid_length.rs` are executable Flux examples. Mapping addresses, allocation ownership, clearing, completion, failure recovery, and engine behavior remain unimplemented or unproved. [The design](design.md) contains the proposed types.
-
-The doc checker checks local links and anchors, parses the SVG, and verifies the proposal's original SHA-256, `e04572ff25c49e8d73a735460cf433e362f3197b54063e8e59834a38befc06f3`.
+The original proposal's SHA-256 is `e04572ff25c49e8d73a735460cf433e362f3197b54063e8e59834a38befc06f3`. The documentation checker enforces it. The [design](design.md) distinguishes proposed guarantees from the example checks above.

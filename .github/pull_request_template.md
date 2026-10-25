@@ -1,13 +1,7 @@
-## Change
+## Summary
 
-What problem does this solve, and what behavior changes?
+Describe the problem and change. Link a related issue if there is one.
 
-Closes #
+## Validation
 
-## Checks
-
-Give the commands you ran and their results. Say which files Flux checked, which incorrect examples it rejected, and what ran on a GPU. Link saved experiment results.
-
-## Contracts and limits
-
-Which assumptions or contracts changed? What remains trusted, unproved, or untested?
+Give the commands and results. State what Flux checked and what ran on a GPU. Describe any changed assumptions or behavior that remains untested.

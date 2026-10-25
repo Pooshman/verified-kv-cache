@@ -1,6 +1,10 @@
-# Project plan
+# Research plan
 
 The submitted [proposal](proposal.pdf) commits us to a Rust KV-cache manager, meaningful Flux checking, an inference-engine integration, bug-injection experiments, and performance comparison. The first memory-reuse test is an early step, not the full project.
+
+We ask which ownership and address rules Rust and Flux can establish in a real CUDA-backed cache, and what overhead the manager adds in an inference engine.
+
+Start by agreeing on [the shared operations](https://github.com/Pooshman/verified-kv-cache/issues/1). Then try [one CUDA page](https://github.com/Pooshman/verified-kv-cache/issues/2) and [one mapping proof](https://github.com/Pooshman/verified-kv-cache/issues/3) in parallel, while inspecting the engine cache interface. These experiments determine whether the design is feasible.
 
 Assignments and current progress belong in [GitHub Issues](https://github.com/Pooshman/verified-kv-cache/issues). The tasks below describe the work, not a second status tracker. Suggested roles and dates remain for the team to agree.
 
