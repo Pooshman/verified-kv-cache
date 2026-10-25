@@ -1,50 +1,57 @@
-# Contribute
+# Working together
 
-Use this repository for code and design, GitHub Issues for work, milestones for shared finish lines, and pull requests for review. Start with those four tools. No separate task database is needed.
+Use GitHub Issues to decide who is doing what and commits to record changes. Keep design decisions in the docs so both teammates can find them after a conversation. Branches and pull requests are optional when they help organize a change.
 
-## One task, one owner, one result
+## Pick a task
 
-Each issue states the problem, the next concrete result, its dependencies, and how the team will check completion. Assign one owner after both people agree. Suggested systems/proof roles are proposals, not assignments.
+Each issue needs a concrete result, one agreed owner, its dependencies, and a way to check completion. For example, "map one GPU page, write a known pattern, and read it back" is small enough to demonstrate and review.
 
-Take one active implementation issue per person. Put a short update on the issue when starting, getting blocked, or handing it over. Include the next action and an exact file or result. Chat handles quick discussion; record a lasting decision in the relevant design document through the pull request.
+Take one implementation task at a time. Update its issue when you start, need help, or hand it over. Say what works, what is blocked, and what you will try next. Close it after the change is on `main` and its promised result has been checked.
 
-A task is ready when its interface and dependencies are clear. It is in progress when its owner starts. It is in review when its pull request and check evidence are ready. It is done when the change is merged and its promised behavior has been checked. Closed issues are the completion record.
+GitHub milestones group related issues. The [first milestone](https://github.com/Pooshman/verified-kv-cache/milestone/1) covers the test where A grows, finishes, and gives up a page that C then reuses while B's data stays unchanged. It is a step toward the full project, not the final submission.
 
-GitHub Projects can display these same issues as Ready, In progress, In review, and Done. It adds a visual view, not another task list. The current CLI token lacks `read:project`; no token scopes were changed. The Issues and milestone views work now. Add a Projects view later only if both people want it and access is available.
+A GitHub Projects board could display the same issues in Ready, In progress, In review, and Done columns. We do not currently have one. Issues and milestones are enough to start, and avoid maintaining a second task list.
 
-The teammates are Purush (`Pooshman`) and Abdulaziz (`abdulaziz1928`). Repository access and machine onboarding are tracked in the [onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7).
+## Agree on the first tasks
 
-## Choose the first division of work
+Purush and Abdulaziz should agree on the [memory operations and error handling](docs/design/overview.md) before implementing them separately. One possible split is the CUDA wrapper for one person and the Flux mapping experiment for the other. Neither role is assigned yet. Both people need to understand the shared contracts and review changes to them.
 
-One proposed split is Purush leading the CUDA wrapper, driver semantics, and GPU tests, with Abdulaziz leading the Flux experiment and proof representation. These roles remain unassigned. Choose roles together and exchange reviews. Both people define the wrapper contracts, lifecycle, failure states, and eventual engine boundary.
+The [onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7) tracks Abdulaziz's setup. His GitHub account is `abdulaziz1928`.
 
-Begin with the design issue. Then the wrapper and proof experiments can run independently against the same proposed interfaces. The A/B/C demonstration joins them. Failure injection tests the assumptions. Do not leave verification until after the full manager exists.
+## Make a change
 
-## Branches and review
+1. Pull the latest commits before starting.
+2. Make a focused change and run the relevant checks.
+3. Commit it with a message that explains the change, then push.
+4. Update its issue with the result and anything still unfinished.
 
-Use a branch per issue, for example `gpu/page-wrapper` or `proof/byte-prefix`. Keep one pull request to one understandable result. Link its issue and give the exact command, observed output summary, and limits of the claim. The other person reads it and explains any shared contract change before merge.
+Both teammates can push directly to `main`. No pull request or approval is required. Use a branch or pull request when you want to work separately or discuss a diff. Coordinate changes to shared types and contracts so your implementations fit together.
 
-No hosted CI or self-hosted runner was enabled. Run the checked scripts locally or on Cortex and attach a short result summary to the pull request. GPU profiling and benchmarks must run one at a time on shared hardware. Coordinate the reserved run in the issue; do not change a shared checkout beneath the other person. Each person uses their own clone and branch.
+[Repository settings](docs/evidence/repository-settings.md) records the current policy.
 
-## Run checks and report evidence
+## Run checks
 
-Run commands from the repository root. [Setup](docs/setup.md) owns prerequisites and expected outcomes.
+From the repository root, run:
 
 ```sh
 bash scripts/check-host.sh
 python3 scripts/check-docs.py
 ```
 
-Run `bash scripts/check-flux.sh` on the pinned Linux installation when changing proof fixtures or their checking scripts. Run `bash scripts/check-gpu.sh` on an NVIDIA host when changing the capability probe. These checks have distinct scopes; none establishes the unimplemented manager. Do not add a CI badge or required job until that job actually runs under a verified resource arrangement.
+[Setup](docs/setup.md) gives prerequisites and expected results. Run `bash scripts/check-flux.sh` on the pinned Linux installation when changing proof examples or their scripts. Run `bash scripts/check-gpu.sh` on an NVIDIA machine when changing the capability probe.
 
-For a retained experiment, record its question, source commit, configuration, commands, tool and device versions, outputs, and interpretation. Preserve raw results with their analysis when the first real experiment exists. Keep large data, weights, caches, and machine-specific files out of Git. Name trusted or unproved assumptions in the pull request and update [environment evidence](docs/evidence/environment.md) only with observed results.
+Hosted CI is inactive. Record a short summary of local or Cortex check results in the commit or issue. Keep compilation, proof results, and GPU execution separate. A successful build does not prove that the manager handles memory correctly.
 
-The submitted proposal is frozen. If a shared path moves, update all owned links and retain a link-only compatibility note. `python3 scripts/check-docs.py --self-test` exercises link-checker fixtures.
+The submitted proposal is frozen. When moving a shared document, update its links and leave a link at the old path. Run `python3 scripts/check-docs.py --self-test` when changing the documentation checker.
 
-## Meetings
+## Share hardware and record experiments
 
-Open the first-lifecycle milestone. Examine blocked work first, then demonstrate the latest working change. Choose each person's next result and settle at most the decisions needed for those tasks. Record the decision in source and update the issues before leaving. No meeting cadence or deadlines have been invented.
+Use separate accounts, clones, and branches. Agree on GPU run times in the issue. Run profiling and benchmarks one at a time on a shared GPU so other work does not distort the measurements.
 
-## Learning and assistance
+For each experiment you keep, record its question, source commit, commands, configuration, tool and device versions, output, and interpretation. Save raw measurements with the code that analyzes them. Keep model weights, caches, large data, and machine-specific files out of Git.
 
-Both people should be able to explain the data model, trusted boundary, and their own implementation. Setup helpers and worked examples are preparation. Do not present generated code or a passed smoke check as personal understanding or a verified manager. Keep a brief assistance note for material adopted from tools, and follow any more specific instructor directions.
+## Meet and choose the next work
+
+Open the issues for the first memory-reuse test. Show the latest working result, discuss blocked work, and choose each person's next task. Record decisions in the relevant issue or design document. Agree on dates together rather than treating an old estimate as a deadline.
+
+Both teammates should be able to explain the code and proof they submit. Record material help from tools and follow the instructor's assistance rules. Setup examples and generated code do not replace that understanding.

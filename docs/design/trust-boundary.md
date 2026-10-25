@@ -1,32 +1,44 @@
-# Verification scope and trust boundary
+# What Rust, Flux, and GPU tests can check
 
-The proposed manager connects request ownership, contiguous mappings, prepared capacity, and completed valid data. Those guarantees are research goals. The current repository checks only the files and observations listed in [environment evidence](../evidence/environment.md).
+We want the manager to give each request the right memory, keep accesses within bounds, and reuse pages only when it is safe. Different parts of that argument need different checks.
 
-## Current checked scope
+A proof checks code against stated assumptions. If the assumptions about CUDA or a GPU kernel are wrong, the proof cannot fix them. The boundary between checked code and those assumptions is the project's trust boundary.
 
-| Component | Current evidence | Limit |
+## What we have checked so far
+
+| Check | Observed result | What it does not establish |
 |---|---|---|
-| Rust package and driver probe | rustfmt, Cargo check, and Clippy | Compilation does not establish GPU behavior or manager correctness. |
-| [Scalar length fixture](../../proofs/lengths.rs) | Flux accepts five functions with zero trusted and zero ignored | Numeric relationships do not prove mapping addresses, writer completion, or page identity. |
-| [Negative control](../../proofs/invalid_length.rs) | Flux rejects its wrong postcondition | A missing tool or ordinary compiler error is not a successful negative control. |
-| [CUDA probe](../../examples/driver_probe.rs) | Driver access and reported VMM capability | No physical page allocation, clearing, reuse, or attention execution. |
+| Rust format, compilation, and Clippy | The package and capability probe pass. | Correct memory allocation or reuse. |
+| [Flux byte-count example](../../proofs/lengths.rs) | Flux checks five functions, with zero trusted or ignored functions. | Correct mapping addresses, physical-page ownership, or GPU completion. |
+| [Deliberately incorrect example](../../proofs/invalid_length.rs) | Flux rejects the wrong postcondition. | That the manager's future contracts are sufficient. |
+| [CUDA capability probe](../../examples/driver_probe.rs) | Cortex can access its GPU driver and query virtual-memory support. | Allocation, clearing, reuse, or language-model execution. |
 
-The [proof-fixture guide](../../proofs/README.md) names the executable inputs. The sketches in [contracts](contracts.md) are not additional checked source.
+[Recorded results](../evidence/environment.md) give exact commands and versions. Only the files in [the Flux example guide](../../proofs/README.md) have been checked by Flux. The types in [the design walkthrough](contracts.md) are proposed code.
 
-## Intended guarantees
+## What we want Rust and Flux to enforce
 
-Rust ownership should restrict supported handle transfer and views after retirement. Flux should check stated bounds and transitions, including the actual mapped-prefix relation. `valid <= prepared <= reserved` alone cannot prove a page was cleared or that GPU output completed.
+Rust ownership should stop callers from copying our page handles or using a request after `retire` takes it. Private fields should stop callers from extracting a GPU address and keeping it after the request ends.
 
-The [first lifecycle](overview.md) requires stable virtual addresses, exclusive physical ownership, completed clearing before reuse, and preservation of other requests' data. Its failure cases must retain uncertain resources and block affected requests after uncertain GPU completion. Page identity matters; equal page counts cannot rule out duplicated or missing handles.
+Flux should check that access lengths stay within their allowed ranges. We also need to investigate whether it can check that each new mapping starts exactly where the previous mapping ends. That proof must constrain the real addresses passed to CUDA, rather than a separate model that the implementation can ignore.
 
-## Trusted components and assumptions
+The rule `valid <= prepared <= reserved` checks the order of three byte counts. It does not prove that a page was cleared or that a GPU writer finished. Those facts need contracts for the operations that do the work.
 
-The CUDA driver, FFI wrapper bodies, context lifetime, and interpretation of completion errors need explicit contracts. Trusted kernel launch code must respect supplied ranges and wait before a borrow ends in the initial synchronous design. Test-only inspection of cleared pages is also trusted. Neither a successful CPU return nor a CUDA error establishes that outstanding GPU work stopped.
+## What the proof must assume
 
-The wrapper and mapped-prefix proof remain unfinished. Do not mark the central mapping operation trusted just to bypass its proof. Record every trusted annotation beside its source, its reason, and the obligation that hardware tests can examine. A future asynchronous engine adapter needs an explicit completion lifetime.
+The CUDA driver must carry out the documented operations. The Rust wrapper around CUDA must call them with the right arguments and preserve resources on failure. Any function that the proof assumes to be correct is trusted code.
 
-## Evidence required for the first lifecycle
+GPU kernels must stay within the memory ranges they receive. The initial launch helpers must wait for GPU work to finish before ending the corresponding Rust borrow. A successful CPU call can merely queue GPU work, and a failed call does not necessarily mean earlier work stopped.
 
-The A/B/C run must track exact physical allocations, inspect C's whole prepared page after clearing and before writing, and confirm B's pattern survives. Include failed growth after mapping but before access is ready. Pair the positive proof with a deliberate contract violation that the checker rejects.
+The helper that inspects a cleared page is trusted too. Its result is useful only if it reads the whole intended page and waits for completion.
 
-Record the commit, commands, device, driver, queried page granularity, tool versions, and observed results. Separate proof acceptance from GPU execution. Engine correctness and performance require later experiments; the capability probe establishes neither.
+Record each trusted function's assumptions and check its behavior on the GPU where possible. Do not mark the entire mapping-update operation trusted to avoid proving the central claim. An inference engine that continues GPU work after a function returns needs additional lifetime rules before it can use this interface.
+
+## What the first GPU test must demonstrate
+
+The [memory-reuse test](overview.md#the-first-gpu-test-step-by-step) must reuse one of A's exact physical pages for C. It must inspect that whole page after clearing and before C writes, then check that B's data is unchanged.
+
+A failed-growth test must leave the unfinished page inaccessible through the manager. If GPU completion is uncertain, the manager must retain the resources and block affected requests. Matching page counts is not enough to detect a duplicated handle or a lost allocation, so tests must track page identities.
+
+Keep an incorrect proof example that fails for the expected reason. A missing tool or unrelated compiler error does not count. Record the commit, commands, GPU, driver, page size, and tool versions for each retained result.
+
+These tests cover specific executions. Correctness and performance in an inference engine require the later experiments in [the project plan](../research/outline.md).

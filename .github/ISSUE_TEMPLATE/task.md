@@ -12,7 +12,7 @@ What problem does this solve, and what concrete result finishes it?
 
 ## Dependencies and checks
 
-What must exist first? Which command or demonstration establishes completion?
+What must exist first? Which command or demonstration will show that the task is done?
 
 ## Ownership
 
