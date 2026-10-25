@@ -4,13 +4,15 @@ Use this repository for code and design, GitHub Issues for work, milestones for 
 
 ## One task, one owner, one result
 
-Each issue states the problem, the next concrete result, its dependencies, and how the team will check completion. Assign one owner after both people agree. Suggested systems/proof roles are proposals, not assignments to an unidentified partner.
+Each issue states the problem, the next concrete result, its dependencies, and how the team will check completion. Assign one owner after both people agree. Suggested systems/proof roles are proposals, not assignments.
 
 Take one active implementation issue per person. Put a short update on the issue when starting, getting blocked, or handing it over. Include the next action and an exact file or result. Chat handles quick discussion; record a lasting decision in the relevant design document through the pull request.
 
 A task is ready when its interface and dependencies are clear. It is in progress when its owner starts. It is in review when its pull request and check evidence are ready. It is done when the change is merged and its promised behavior has been checked. Closed issues are the completion record.
 
 GitHub Projects can display these same issues as Ready, In progress, In review, and Done. It adds a visual view, not another task list. The current CLI token lacks `read:project`; no token scopes were changed. The Issues and milestone views work now. Add a Projects view later only if both people want it and access is available.
+
+The teammates are Purush (`Pooshman`) and Abdulaziz (`abdulaziz1928`). Repository access and machine onboarding are tracked in the [onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7).
 
 ## First division of work
 

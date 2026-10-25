@@ -1,6 +1,6 @@
 # Start development
 
-The GitHub repository is private. Each teammate needs their own GitHub access and their own clone. No account, SSH key, invitation, or cloud allocation was created for the partner.
+The GitHub repository is private. Each teammate needs their own GitHub access and their own clone. A Write-access invitation was sent to `abdulaziz1928` on October 24, 2026 with Purush's explicit approval; acceptance is still pending. No shared login or SSH key was created.
 
 ## Mac or another CPU development machine
 
@@ -32,7 +32,23 @@ Mac development uses the host checks and Cortex Flux route initially. Native Mac
 
 ## Teammate GPU work
 
-The first milestone needs CUDA VMM, not a particular marketing model of GPU. Run the capability probe on the selected Linux NVIDIA machine. Query granularity instead of hardcoding Cortex's result. UCSD GPU reservations are not yet established. Do not share Purush's Cortex login or connect a teammate to its personal stores. Each teammate's own machine or campus account is the starting route until a separate access arrangement is selected.
+Purush reports that Abdulaziz has an RTX 5080 in a home server. Its operating system, driver, CUDA tools, and VMM capability have not been checked. The instructions below assume Linux; confirm that before installing anything.
+
+After accepting the [repository invitation](https://github.com/Pooshman/verified-kv-cache/invitations), Abdulaziz should use his own GitHub sign-in and clone:
+
+```sh
+git clone https://github.com/Pooshman/verified-kv-cache.git
+cd verified-kv-cache
+bash scripts/check-host.sh
+nvidia-smi
+bash scripts/check-gpu.sh
+```
+
+Install Rust through rustup first if needed. Record the GPU probe's device, driver API version, VMM support, and queried granularity in the onboarding issue. Do not hardcode Cortex's page size. Then use the Linux Flux instructions above if the server meets their platform requirements. Keep setup diagnostics in the issue without credentials or unrelated logs.
+
+The RTX 5080 is Blackwell, compute capability 12.0. Cortex's RTX 4060 is compute capability 8.9. The current probe queries the driver and runs no kernels, so it does not establish that a kernel build or an engine binary will work on both. When adding kernels, select a toolkit and native/PTX targets that support the actual GPUs. The `cuda12000` driver-binding feature in Cargo is not an instruction to install CUDA 12.0 on the 5080. See [NVIDIA's GPU table](https://developer.nvidia.com/cuda/gpus) and [Blackwell compatibility guide](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html).
+
+Purush's [DSMLP request](dsmlp.md) was submitted October 24; no allocation has been confirmed. Each teammate needing access must submit their own form. Use separate accounts, clones, and branches on any shared server; agree on access before connecting to Abdulaziz's machine. Do not share Purush's Cortex login or personal stores.
 
 ## Troubleshooting boundaries
 
