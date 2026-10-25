@@ -1,6 +1,6 @@
 # Start development
 
-The GitHub repository is private. Each teammate needs their own GitHub access and their own clone. A Write-access invitation was sent to `abdulaziz1928` on October 24, 2026 with Purush's explicit approval; acceptance is still pending. No shared login or SSH key was created.
+The GitHub repository is private. Each teammate needs their own GitHub access and their own clone. A Write-access invitation was sent to `abdulaziz1928` with Purush's explicit approval. GitHub confirmed active Write access on October 24, 2026. No shared login or SSH key was created.
 
 ## Mac or another CPU development machine
 
@@ -34,7 +34,7 @@ Mac development uses the host checks and Cortex Flux route initially. Native Mac
 
 Purush reports that Abdulaziz has an RTX 5080 in a home server. Its operating system, driver, CUDA tools, and VMM capability have not been checked. The instructions below assume Linux; confirm that before installing anything.
 
-After accepting the [repository invitation](https://github.com/Pooshman/verified-kv-cache/invitations), Abdulaziz should use his own GitHub sign-in and clone:
+With [repository access](https://github.com/Pooshman/verified-kv-cache) active, Abdulaziz should use his own GitHub sign-in and clone:
 
 ```sh
 git clone https://github.com/Pooshman/verified-kv-cache.git
