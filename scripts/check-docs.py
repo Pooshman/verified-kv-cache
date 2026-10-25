@@ -96,7 +96,7 @@ def check(root, files, frozen=True):
         except ET.ParseError as exc:
             errors.append(f"{svg.relative_to(root)}: invalid SVG: {exc}")
     if frozen:
-        for name in ("docs/proposal.pdf", "docs/research/proposal.pdf"):
+        for name in ("docs/proposal.pdf",):
             file = root / name
             if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != PROPOSAL_SHA:
                 errors.append(f"{name}: frozen proposal hash mismatch")
@@ -130,7 +130,7 @@ def main():
     if errors:
         print("\n".join(errors))
         return 1
-    print(f"PASS: {len(files)} Markdown files; local destinations, anchors, SVG syntax, and frozen proposal hashes")
+    print(f"PASS: {len(files)} Markdown files; local destinations, anchors, SVG syntax, and original proposal hash")
     return 0
 
 

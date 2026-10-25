@@ -2,7 +2,7 @@
 
 A research project on using Rust and Flux to manage a language model's GPU memory.
 
-[Setup](docs/setup.md) · [Design](docs/design/overview.md) · [Project plan](docs/research/outline.md) · [Working together](CONTRIBUTING.md)
+[Proposal](docs/proposal.pdf) · [Setup](docs/setup.md) · [Design](docs/design.md) · [Project plan](docs/plan.md) · [Working together](CONTRIBUTING.md)
 
 ## The problem
 
@@ -10,7 +10,7 @@ When a language model generates text, it saves attention data from earlier token
 
 Once a request finishes, another request can reuse its memory. The manager must wait until the GPU has finished using that memory and clear the old contents before the next request can access it. It must also keep active requests from overwriting each other's data.
 
-We plan to build that manager in Rust and investigate which of these rules Rust and [Flux](docs/design/contracts.md) can check. Flux adds conditions to Rust types and functions, such as a requirement that an access stays within a buffer's length.
+We plan to build that manager in Rust and investigate which of these rules Rust and [Flux](docs/design.md) can check. Flux adds conditions to Rust types and functions, such as a requirement that an access stays within a buffer's length.
 
 ## How we plan to manage the memory
 
@@ -18,7 +18,7 @@ Each request gets a range of virtual addresses. These are the addresses the GPU 
 
 The manager adds pages as a request grows, while keeping the request's starting address unchanged. Those pages can come from different physical locations. When a request finishes, the manager can give its pages to a later request after clearing them.
 
-[The design](docs/design/overview.md) explains the operations and what must happen when a CUDA call fails.
+[The design](docs/design.md) explains the operations and what must happen when a CUDA call fails.
 
 ## The first test we want to build
 
@@ -34,7 +34,7 @@ Start with three small test requests, A, B, and C. Use known data patterns inste
 
 The [first GitHub milestone](https://github.com/Pooshman/verified-kv-cache/milestone/1) groups the tasks needed for this test, including a failed-growth case and a deliberately broken Flux example.
 
-After that, we still need to connect the manager to an inference engine and evaluate correctness, bug detection, and performance. The [full project plan](docs/research/outline.md) covers that work.
+After that, we still need to connect the manager to an inference engine and evaluate correctness, bug detection, and performance. The [full project plan](docs/plan.md) covers that work.
 
 ## What works today
 
@@ -44,7 +44,7 @@ The manager is not implemented. The repository currently contains:
 - A CUDA probe that reports the GPU's virtual-memory support. It has run on Cortex's RTX 4060, but allocates no pages and runs no kernels.
 - A small Flux example that checks relationships between byte counts, plus an incorrect example that Flux rejects. Neither checks real GPU mappings.
 
-[Recorded check results](docs/evidence/environment.md) give the commands, versions, and limits. [What the proof can cover](docs/design/trust-boundary.md) explains which rules we want to check and which behavior we must assume from CUDA and GPU code.
+[Setup and recorded check results](docs/setup.md#recorded-results) give the commands, versions, and limits. [What the proof can cover](docs/design.md#what-still-needs-to-be-proved) explains which rules we want to check and which behavior we must assume from CUDA and GPU code.
 
 ## Get started
 
@@ -70,8 +70,8 @@ See [setup](docs/setup.md) for the Linux Flux installation and NVIDIA probe. [Wo
 |---|---|
 | [src](src/) | Rust package. The manager implementation goes here. |
 | [examples](examples/) | CUDA capability probe. |
-| [proofs](proofs/README.md) | The two executable Flux examples. |
+| [proofs](proofs/) | The two executable Flux examples. |
 | [scripts](scripts/) | Setup and check commands. |
-| [docs](docs/README.md) | Design explanations, project plan, setup, and recorded results. |
+| [docs](docs/) | Setup, design, project plan, and the original proposal. |
 
-This is a CSE 291Y project for Fall 2026, based on the memory-management approach in vAttention. The [submitted proposal](docs/research/proposal.pdf) and [sources](docs/research/sources.md) describe the research background. No software license has been selected. Cargo publication is disabled.
+This is a CSE 291Y project for Fall 2026, based on the memory-management approach in vAttention. The [submitted proposal](docs/proposal.pdf) describes the research background. Technical references are listed in the design and plan. No software license has been selected. Cargo publication is disabled.
