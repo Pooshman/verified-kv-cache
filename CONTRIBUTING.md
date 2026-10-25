@@ -6,7 +6,7 @@ Use GitHub Issues to decide who is doing what and commits to record changes. Kee
 
 Each issue needs a concrete result, one agreed owner, its dependencies, and a way to check completion. For example, "map one GPU page, write a known pattern, and read it back" is small enough to demonstrate and review.
 
-Take one implementation task at a time. Update its issue when you start, need help, or hand it over. Say what works, what is blocked, and what you will try next. Close it after the change is merged and its promised result has been checked.
+Take one implementation task at a time. Update its issue when you start, need help, or hand it over. Say what works, what is blocked, and what you will try next. Close it after the change is on `main` and its promised result has been checked.
 
 GitHub milestones group related issues. The [first milestone](https://github.com/Pooshman/verified-kv-cache/milestone/1) covers the test where A grows, finishes, and gives up a page that C then reuses while B's data stays unchanged. It is a step toward the full project, not the final submission.
 
