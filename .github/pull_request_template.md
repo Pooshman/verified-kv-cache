@@ -4,9 +4,9 @@ What problem does this solve, and what behavior changes?
 
 Closes #
 
-## Evidence
+## Checks
 
-List exact commands and observed results. Distinguish CPU, Flux, negative controls, and GPU execution. Link retained experiment outputs where relevant.
+Give the commands you ran and their results. Say which files Flux checked, which incorrect examples it rejected, and what ran on a GPU. Link saved experiment results.
 
 ## Contracts and limits
 

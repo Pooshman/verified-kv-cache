@@ -1,14 +1,12 @@
-# Why these Rust types and Flux contracts
+# Rust types and Flux contracts
 
-This is the proposed type shape for discussion. Only `proofs/lengths.rs` and its negative control are executable Flux examples. The types below are design sketches, not an implemented manager.
+The proposed Rust types below describe the memory operations in [the design](overview.md). They are sketches, not implemented code. The only executable Flux examples are currently `proofs/lengths.rs` and `proofs/invalid_length.rs`.
 
-## Start from use
+A contract states what a function requires and what it promises on return. Flux checks that the Rust body satisfies its stated contract, using the contracts of any functions it calls.
 
-The intended test reads as: create a cache; reserve A and B; prepare and write their first pages; grow A; read both patterns; retire A; reserve C; reuse and inspect a cleared page; write C; check B; retire the remaining requests.
+## Why requests own their memory
 
-Each operation returns a `Result`. A successful CPU return must have the documented GPU completion meaning. A CUDA error is not evidence that the GPU stopped.
-
-## Keep ownership visible
+The first test needs A and B to exist at the same time. It also needs finishing A to prevent further access through A. We propose an owned `Request` object for each request, with `retire` consuming that object.
 
 ```rust
 pub struct Cache {
@@ -25,21 +23,30 @@ pub struct Request {
     lengths: Lengths,
 }
 
-struct Page { /* private allocation handle */ }
-struct Reservation { /* private base and extent */ }
-struct MappedPrefix { /* owned ordered mappings */ }
-struct KernelView<'a> { request: &'a Request }
+struct KernelView<'a> {
+    request: &'a Request,
+}
 ```
 
-`Rc` retains a shared owner while keeping the first design single-threaded. It is not a CUDA safety proof. `ContextOwner` must own the actual context and its health. Every operation checks the shared health and correct cache identity. Context teardown must wait until resource lifetime rules permit it.
+The fields have these jobs:
 
-A live request does not borrow the cache for its whole lifetime. Otherwise an ordinary mutable borrow could prevent A and B from coexisting. Instead, operations briefly borrow the cache and request together.
+| Type | What it keeps track of |
+|---|---|
+| `ContextOwner` | The CUDA context and whether operations on it are still safe to attempt. |
+| `PagePool` | Physical pages that a later request can reuse after clearing. |
+| `Quarantine` | Resources that cannot be reused because safe completion or cleanup is uncertain. |
+| `CacheIdentity` | Which cache created the request. Two caches can use the same GPU, so a device number is insufficient. |
+| `Reservation` | The request's virtual starting address and reserved size. |
+| `MappedPrefix` | The owned mappings that cover consecutive addresses from the start of the reservation. |
+| `Lengths` | The valid, prepared, and reserved byte counts defined in [the design](overview.md#three-byte-counts). |
 
-`Page` is neither `Copy` nor `Clone`. This prevents duplication through our interface. CUDA can support aliases, so the wrapper must also keep handle creation, duplication, and mapping private. `CacheIdentity` distinguishes pools on the same device; a device number alone is insufficient.
+`Rc` lets `Cache` and its requests share ownership of the context. The context stays alive while a request needs it, even if the cache is dropped first. `Rc` keeps this initial design single-threaded. It does not establish CUDA safety by itself.
 
-`KernelView` does not expose a public raw `u64` address. Such an address could escape its borrow and be reused after retirement. Trusted launch code extracts it internally. Reads borrow a request; writes require exclusive use. Launch operations wait before their borrow ends. A later asynchronous adapter will need an explicit completion lifetime, not merely this synchronous view.
+A request does not borrow the cache for its entire lifetime. That borrow could prevent the cache from creating or operating on another request. Instead, each operation briefly borrows the objects it needs.
 
-## Proposed operation signatures
+Physical-page owners must be neither `Copy` nor `Clone`. Their handles, and the operations that create or duplicate them, stay private. That prevents callers from creating two independent owners for the same allocation through our interface.
+
+## Operations on a request
 
 ```rust
 impl Cache {
@@ -49,15 +56,19 @@ impl Cache {
 }
 ```
 
-`retire` consumes its argument, so ordinary code cannot ask the retired request for another view. Resource ownership after a failed retirement must remain in a returned error object or an explicitly retained quarantine owner. An error must not drop the last owner of resources the GPU might still access.
+`reserve` creates an empty request. `grow_one` adds one prepared page. Both check the relevant context health and cache identity. [The operation table](overview.md#operations-and-failures) gives their success and failure requirements.
 
-The test writer and reader belong to a separate testing boundary. Do not add a safe public `set_valid_len` method that lets callers assert unwritten KV data exists. Actual writer completion must justify that update.
+`retire` takes the `Request` by value. Callers therefore cannot keep using that object after the call. If retirement fails, a returned error object or the quarantine must retain ownership of resources the GPU might still use. Returning an error must not destroy their last owner.
 
-Start with byte counts. Token count becomes a byte count separately for each layer's K and V region. That conversion needs checked arithmetic and the chosen layout. The first one-region test is not yet a complete model layout.
+`KernelView` illustrates a view tied to a request borrow. A public, freely retained raw GPU address would defeat that lifetime, so trusted launch helpers extract addresses privately. Reads borrow the request, writes require exclusive access, and both wait for completion before their borrow ends in the first design.
 
-## What the first Flux file says
+The test reader and writer are helpers for the first GPU test. There must be no safe public `set_valid_len` that lets callers claim unwritten data exists. The manager increases `valid` only after the writer finishes.
 
-The checked example uses this shape:
+Use bytes for these operations. An inference adapter will need checked arithmetic to convert token counts and each layer's key and value buffers into byte ranges. This first test models one region of memory.
+
+## How Flux describes the byte counts
+
+The existing example defines this type:
 
 ```rust
 #[flux::refined_by(v: int, p: int, r: int)]
@@ -73,9 +84,11 @@ pub struct Lengths {
 }
 ```
 
-`v`, `p`, and `r` are logical values describing the concrete fields. They are not three extra runtime counters. The field annotations connect each Rust field to its logical value. The invariants constrain every valid instance of this refined type. `usize` supplies nonnegative runtime values; machine overflow remains a separate obligation for arithmetic operations.
+`v`, `p`, and `r` are names used by the checker for the values of the three Rust fields. They do not add runtime counters. Each `flux::field` annotation connects a field to the corresponding value. The two invariants require `valid <= prepared <= reserved`.
 
-The constructor returns `Lengths[0, 0, r]`. The reader returns exactly `usize[v]`. The update has this contract:
+The fields use `usize`, so their runtime values cannot be negative. Arithmetic still needs to handle machine overflow.
+
+The example's constructor returns `Lengths[0, 0, r]`. Its reader returns `usize[v]`, which means the returned value equals the stored valid length. Its update uses this contract:
 
 ```rust
 #[flux::sig(fn(s: &strg Lengths[@v, @p, @r],
@@ -83,20 +96,27 @@ The constructor returns `Lengths[0, 0, r]`. The reader returns exactly `usize[v]
     ensures s: Lengths[n, p, r])]
 ```
 
-`@v` binds the old valid length. The input constraint prevents decreasing valid length or extending beyond prepared capacity. `&strg` lets the postcondition describe the changed referent. `ensures` states the new indices after return. The Rust body assigns `n` to `valid`.
+Read it as follows:
 
-This proves a numeric update. It does not prove a GPU writer ran. In the real manager, the helper must stay private and be called only through a boundary whose completed-writer contract supplies that evidence. The standalone example is an arithmetic lesson.
+1. `@v`, `@p`, and `@r` name the values before the call.
+2. `n` must be at least the old valid length and at most the prepared length.
+3. `&strg` allows the contract to describe a change to the borrowed object's values.
+4. `ensures` says the object has valid length `n` after the call. Its prepared and reserved lengths stay unchanged.
 
-The negative control claims its result fits capacity, then returns `capacity + 1`. A working checker must reject it with a Flux refinement diagnostic. Compiler failure or missing dependencies do not count as rejection evidence.
+The body assigns `n` to `valid`. Flux checks that the numeric rule still holds. It does not check that a GPU writer produced those bytes. In the manager, this update must stay private and run only after a writer-completion operation whose contract justifies it.
 
-## What remains genuinely open
+The deliberately incorrect example promises a value within capacity, then returns `capacity + 1`. The check script counts rejection only when Flux reports the expected refinement error. Missing dependencies or ordinary Rust compiler errors do not count.
 
-We still need contracts for physical handle identity, actual mapping addresses, clearing completion, preservation of prior data, context health, and failure ownership. A refined vector length or `valid <= prepared` does not establish these facts.
+## The next proof experiment
 
-The first mapping proof should append a fresh mapping exactly at the previous byte end and derive the extended prefix. Do not mark that whole append operation trusted to bypass the central proof. Runtime page size multiplied by runtime page count is not automatically linear arithmetic. Byte-prefix addition may give Flux a smaller first problem.
+Try adding one mapping at exactly the end of the current mapped range. The new record and the arguments passed to CUDA must use that address. Keep a version that deliberately uses the wrong address and make sure Flux rejects it.
 
-A failed multi-page growth may leave additional prepared capacity. We therefore start with one-page growth and specify each failure state explicitly. Global conservation eventually includes live, dirty, staged, and quarantined page identities; matching counts alone cannot rule out duplicates and missing pages.
+This is harder than checking page counts. A vector with two entries could still record a gap or the same page twice. We need to investigate which address and identity relationships Flux can express. Runtime page-size multiplication may also be harder for the solver than adding a byte length.
 
-## Why we chose this shape
+Later contracts must cover clearing, completed writes, context health, and ownership after failures. Every allocation needs an owner while it is being prepared, used, held for reuse, or quarantined. Equal counts alone cannot detect lost or duplicated allocations.
 
-We compared owned request objects with a manager registry accessed through generation-checked IDs. Owned requests have fewer states and let Rust express retirement through moves. The registry is a possible later engine adapter. From that candidate we kept shared context health and private proof helpers. Independent design review also required a retained context owner and a non-vacuous cleared-page test.
+## Why use owned requests
+
+An alternative is to keep requests inside the cache and expose IDs with generation counters to detect stale IDs. Owned requests need fewer bookkeeping states and let Rust express retirement as a move. IDs may still help when connecting an inference engine, but that adapter is a later decision.
+
+Sources: [the checked Flux file](../../proofs/lengths.rs), [the incorrect example](../../proofs/invalid_length.rs), and [the proposed memory operations](overview.md).

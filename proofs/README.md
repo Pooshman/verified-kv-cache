@@ -1,10 +1,10 @@
-# Flux fixtures
+# Flux examples
 
-These are executable learning and regression examples, not the manager proof.
+These two programs check byte-count rules. They are small examples for learning Flux and checking the setup, not a proof of the manager.
 
-- [lengths.rs](lengths.rs) connects concrete scalar fields to `valid <= prepared <= reserved` and checks numeric updates.
-- [invalid_length.rs](invalid_length.rs) deliberately returns a value beyond its declared capacity.
+- [lengths.rs](lengths.rs) defines `valid`, `prepared`, and `reserved` fields and checks that updates preserve `valid <= prepared <= reserved`.
+- [invalid_length.rs](invalid_length.rs) promises a value within capacity, then deliberately returns a larger value.
 
-Use the pinned Linux installation in [setup](../docs/setup.md#flux-on-linux-x86_64), then run `bash scripts/check-flux.sh` from the repository root. Success requires acceptance of the positive file and rejection of the negative file with both the refinement error and unproved-postcondition diagnostic. The script stores local outputs under ignored `.tools/proof-results`.
+Follow the [Linux Flux setup](../docs/setup.md#flux-on-linux-x86_64), then run `bash scripts/check-flux.sh` from the repository root. The command succeeds only if Flux accepts the first file and rejects the second with the expected refinement error and unproved-postcondition diagnostic. It saves local outputs under ignored `.tools/proof-results`.
 
-The examples establish no CUDA mapping, clearing, completion, or request-ownership guarantee. See [verification scope](../docs/design/trust-boundary.md).
+Neither program allocates GPU memory or checks CUDA mappings, clearing, or completed GPU work. [The proof-scope guide](../docs/design/trust-boundary.md) explains the intended manager proof.

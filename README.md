@@ -1,26 +1,54 @@
 # Verified KV-cache
 
-A research prototype exploring Rust ownership and Flux verification for CUDA virtual-memory KV-cache management.
+A research project on using Rust and Flux to manage a language model's GPU memory.
 
-[Get started](docs/setup.md) · [Design](docs/design/overview.md) · [Verification scope](docs/design/trust-boundary.md) · [Research plan](docs/research/outline.md) · [Contribute](CONTRIBUTING.md)
+[Setup](docs/setup.md) · [Design](docs/design/overview.md) · [Project plan](docs/research/outline.md) · [Working together](CONTRIBUTING.md)
 
-> Early development. This repository contains a CUDA capability probe and small Flux examples. The request manager, mapped-prefix proof, and inference-engine adapter are not implemented.
+## The problem
 
-## What we investigate
+When a language model generates text, it saves attention data from earlier tokens so it can use that data again. This is the key-value cache, or KV cache. Each generation request needs memory for its own cache, and that cache grows as the model produces more tokens.
 
-An inference request needs private GPU storage that can grow and later be reused. We investigate how Rust ownership and Flux contracts can connect request lifetimes and byte bounds to real CUDA mappings.
+Once a request finishes, another request can reuse its memory. The manager must wait until the GPU has finished using that memory and clear the old contents before the next request can access it. It must also keep active requests from overwriting each other's data.
 
-The proposed manager reserves contiguous virtual address ranges and adds physical pages on demand. Reused pages must be cleared before exposure to a new owner. Driver behavior, wrapper contracts, and kernel completion remain explicit assumptions.
+We plan to build that manager in Rust and investigate which of these rules Rust and [Flux](docs/design/contracts.md) can check. Flux adds conditions to Rust types and functions, such as a requirement that an access stays within a buffer's length.
 
-## Proposed architecture
+## How we plan to manage the memory
 
-![Proposed architecture. Request records track ownership and byte bounds, Flux checks their contracts, virtual ranges map through a trusted CUDA wrapper to physical GPU pages. The manager and adapter are not implemented.](docs/assets/architecture.svg)
+Each request gets a range of virtual addresses. These are the addresses the GPU code uses. CUDA connects those addresses to physical pages, which are fixed-size blocks of GPU memory.
 
-The [first lifecycle milestone](https://github.com/Pooshman/verified-kv-cache/milestone/1) joins these pieces. A and B receive different pages, A grows and finishes, then C reuses A's exact physical pages after completed clearing while B stays correct. The demonstration includes failed growth and a deliberately broken proof. [The lifecycle design](docs/design/overview.md) defines that finish line.
+The manager adds pages as a request grows, while keeping the request's starting address unchanged. Those pages can come from different physical locations. When a request finishes, the manager can give its pages to a later request after clearing them.
 
-## Run the available checks
+[The design](docs/design/overview.md) explains the operations and what must happen when a CUDA call fails.
 
-With Git, repository access, and Rust installed through rustup:
+## The first test we want to build
+
+Start with three small test requests, A, B, and C. Use known data patterns instead of running a language model yet.
+
+1. Give A and B different pages and write a different pattern to each.
+2. Add a second page to A. Check that A's existing data and B's data are unchanged.
+3. Finish A and wait for its GPU work to complete.
+4. Give C one of A's exact pages. Clear the whole page and wait before allowing C to access it.
+5. Check that the page is clear, write C's data, and check B again.
+
+![Three stages of the planned GPU test. A and B start on separate pages. A grows by adding page 2. A then finishes, and C receives page 0 after it is cleared. B keeps page 1 throughout.](docs/assets/architecture.svg)
+
+The [first GitHub milestone](https://github.com/Pooshman/verified-kv-cache/milestone/1) groups the tasks needed for this test, including a failed-growth case and a deliberately broken Flux example.
+
+After that, we still need to connect the manager to an inference engine and evaluate correctness, bug detection, and performance. The [full project plan](docs/research/outline.md) covers that work.
+
+## What works today
+
+The manager is not implemented. The repository currently contains:
+
+- A Rust package that passes formatting, compilation, and Clippy checks.
+- A CUDA probe that reports the GPU's virtual-memory support. It has run on Cortex's RTX 4060, but allocates no pages and runs no kernels.
+- A small Flux example that checks relationships between byte counts, plus an incorrect example that Flux rejects. Neither checks real GPU mappings.
+
+[Recorded check results](docs/evidence/environment.md) give the commands, versions, and limits. [What the proof can cover](docs/design/trust-boundary.md) explains which rules we want to check and which behavior we must assume from CUDA and GPU code.
+
+## Get started
+
+Install Git and Rust through rustup, then use your own GitHub access to clone this private repository:
 
 ```sh
 git clone https://github.com/Pooshman/verified-kv-cache.git
@@ -28,37 +56,22 @@ cd verified-kv-cache
 bash scripts/check-host.sh
 ```
 
-A successful exit means formatting, compilation, and Clippy passed for the current scaffold. No GPU workload runs. With Python 3.10 or later, check the documentation separately:
+With Python 3.10 or later, check documentation links separately:
 
 ```sh
 python3 scripts/check-docs.py
 ```
 
-Follow [setup](docs/setup.md) for the pinned Linux Flux examples and NVIDIA capability probe. Flux must accept the positive example and reject the deliberately invalid contract with the expected refinement diagnostic.
+See [setup](docs/setup.md) for the Linux Flux installation and NVIDIA probe. [Working together](CONTRIBUTING.md) explains issues, branches, and review.
 
-## Evidence and limits
+## Find the code and documents
 
-| Area | Observed scope |
+| Path | Contents |
 |---|---|
-| CPU | Host checks pass for the current scaffold on macOS and Linux. |
-| Flux | The scalar length example is accepted; the deliberate violation is rejected. |
-| GPU | Capability discovery ran on Cortex's RTX 4060. No allocation or kernel test ran. |
-| Manager and inference | Implementation, mapped-prefix proof, lifecycle tests, and engine evaluation remain planned. |
+| [src](src/) | Rust package. The manager implementation goes here. |
+| [examples](examples/) | CUDA capability probe. |
+| [proofs](proofs/README.md) | The two executable Flux examples. |
+| [scripts](scripts/) | Setup and check commands. |
+| [docs](docs/README.md) | Design explanations, project plan, setup, and recorded results. |
 
-[Environment evidence](docs/evidence/environment.md) records dates, versions, and exact checks. [Verification scope](docs/design/trust-boundary.md) separates intended guarantees from trusted components.
-
-## Repository map
-
-| Path | Purpose |
-|---|---|
-| [src](src/) | The single Rust package, currently an empty manager scaffold. |
-| [examples](examples/) | The CUDA driver capability probe. |
-| [proofs](proofs/README.md) | Executable scalar Flux learning and regression fixtures. |
-| [scripts](scripts/) | Pinned setup and separate CPU, documentation, Flux, and GPU checks. |
-| [docs](docs/README.md) | Setup, design, research, host notes, and evidence. |
-
-## Development and research
-
-[CONTRIBUTING](CONTRIBUTING.md) defines task ownership, review, and result recording. [Issues](https://github.com/Pooshman/verified-kv-cache/issues) own active work; [milestones](https://github.com/Pooshman/verified-kv-cache/milestones) group demonstrable outcomes.
-
-This is a CSE 291Y, Fall 2026 research project inspired by vAttention. The unchanged [submitted proposal](docs/research/proposal.pdf) and [technical sources](docs/research/sources.md) give its research context. No software license has been selected. Cargo publication is disabled.
+This is a CSE 291Y project for Fall 2026, based on the memory-management approach in vAttention. The [submitted proposal](docs/research/proposal.pdf) and [sources](docs/research/sources.md) describe the research background. No software license has been selected. Cargo publication is disabled.

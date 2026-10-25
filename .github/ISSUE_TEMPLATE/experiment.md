@@ -1,6 +1,6 @@
 ---
 name: Research experiment
-about: Test a bounded research question
+about: Plan and record a research experiment
 title: ''
 labels: ''
 assignees: ''
@@ -8,12 +8,12 @@ assignees: ''
 
 ## Question and decision
 
-What claim are we testing? What result changes the next decision?
+What question are we testing? What will we do differently depending on the result?
 
 ## Method
 
-Name the baseline, inputs, environment, controls, and bounded run budget.
+Give the commands, inputs, machine, comparison, and checks. Set a time or compute limit before running.
 
-## Evidence and checkpoint
+## Results and next step
 
-Which runnable command, raw outputs, and analysis will be retained? When do we stop and assess feasibility? State trusted assumptions and threats to the interpretation.
+Where will we save the raw output and analysis? When will we review the result? Explain what the experiment assumes and what it cannot tell us.

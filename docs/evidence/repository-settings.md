@@ -1,16 +1,16 @@
 # Repository settings
 
-GitHub owns the live settings. This document explains the chosen policy; [the redesign issue](https://github.com/Pooshman/verified-kv-cache/issues/10) records its application and checks.
+This page explains the repository settings. [The redesign issue](https://github.com/Pooshman/verified-kv-cache/issues/10) records their application and enforcement test. GitHub shows their current values.
 
 ## Collaboration
 
-The repository stays private. Issues and Projects remain available; Issues and milestones are the working task views. The wiki and Discussions are disabled so design and task records have one home. No license or public-release decision was made.
+The repository stays private. Use Issues for tasks and milestones to group them. Projects is available but no board is configured. The wiki and Discussions are disabled. Keep design documents in the repository and task discussions in Issues. No license or public-release decision was made.
 
 Pull requests merge by squash, use the pull request title and body for the commit, and delete their source branch after merging. GitHub can suggest updating a branch. Automatic merging is disabled while checks run locally.
 
-The [main review rule](https://github.com/Pooshman/verified-kv-cache/rules/25807328) requires one approving peer review, dismisses stale approvals after new commits, requires someone other than the latest pusher to approve, and requires review conversations to be resolved. It requires linear history and blocks force pushes and branch deletion, with no bypass actors. It is activated after the independently reviewed bootstrap redesign merges. Its enforcement test is recorded in the redesign issue. Each teammate reviews the other's future changes.
+The [main review rule](https://github.com/Pooshman/verified-kv-cache/rules/25807328) requires one approving peer review, dismisses stale approvals after new commits, requires someone other than the latest pusher to approve, and requires review conversations to be resolved. It requires linear history and blocks force pushes and branch deletion, with no bypass actors. The rule is active. GitHub rejected an unapproved test pull request, as recorded in the redesign issue. Each teammate reviews the other's future changes.
 
-There are no required status-check names: no hosted job currently produces one. Local check evidence belongs in the pull request; a fabricated green status would provide no protection.
+No automated status checks are required because no hosted job currently runs. Record local check commands and results in each pull request.
 
 ## Actions
 
