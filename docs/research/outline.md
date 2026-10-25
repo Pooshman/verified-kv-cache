@@ -230,7 +230,7 @@ Related work, baseline feasibility, and writing begin early. They are not a fina
 
 ## 6. Team split and immediate work
 
-Use the [team workflow](../../CONTRIBUTING.md). Each actionable task has one owner and one reviewer, selected together. An initial option is Purush leading D and Abdulaziz leading F, with C, integration, and claims jointly reviewed. These are role suggestions, not assignments. Either person may lead a different package after discussing experience and interest.
+Use the [team workflow](../../CONTRIBUTING.md). Agree on one owner for each task. Review together when useful, without a required approval step. An initial option is Purush leading D and Abdulaziz leading F, with C, integration, and claims jointly reviewed. These are role suggestions, not assignments. Either person may lead a different package after discussing experience and interest.
 
 Use the reported five-hour baseline per person, with five to ten as a flexible range. Meetings, setup, review, experiments, and writing count within it. Confirm Abdulaziz's capacity and review windows. Forecast later milestones after the first bounded tasks produce effort evidence and the staff deadline is confirmed.
 
