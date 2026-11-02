@@ -99,7 +99,7 @@ python3 scripts/dsmlp.py stop
 
 `connect` uses native SSH. On Cortex its ignored local configuration selects the existing encrypted UCSD credential owner; credentials stay on Cortex. UCSD may require Purush to approve Duo. No password, private key, GitHub token, or browser session is copied to DSMLP. Other machines can set `DSMLP_HOST=YOUR_UCSD_USERNAME@dsmlp-login.ucsd.edu` and use native SSH authentication.
 
-`start` requests one medium-class GPU, four CPU cores and 16 GB RAM, using a fixed image digest. It queues a background container with a six-hour process lifetime. `start --cpu` requests CPU-only resources. The medium class has delivered an RTX A5000 and an A30; a particular model or immediate capacity is not guaranteed. `status` shows this checkout's recorded allocation. `run -- COMMAND ...` executes inside that container, never on the login node. For example:
+`start` requests one medium-class GPU, four CPU cores and 16 GB RAM, using a fixed image digest. It queues a background container with a six-hour process lifetime. `start --cpu` requests CPU-only resources. The medium class has delivered an RTX A5000 and an A30; a particular model or immediate capacity is not guaranteed. `status` shows this checkout's recorded allocation and the scheduler's GPU guarantee when available. A six-hour process lifetime does not guarantee six hours of GPU access; the scheduler can preempt the pod after its guaranteed window. `run -- COMMAND ...` executes inside that container, never on the login node. For example:
 
 ```sh
 python3 scripts/dsmlp.py status

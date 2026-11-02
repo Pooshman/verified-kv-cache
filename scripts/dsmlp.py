@@ -194,7 +194,14 @@ def main():
         raise ValueError("SSH connection is not active. Run connect; UCSD may require Duo approval.")
     state = read_json(LOCAL / "pod.json", None)
     if args.action == "status":
-        print(json.dumps({"connected": True, "pod": pod_info(ssh, host, state) if state else None}, indent=2))
+        current = pod_info(ssh, host, state) if state else None
+        guarantee = None
+        if current:
+            events = remote(ssh, host, ["kubectl", "get", "events", "--field-selector",
+                            "involvedObject.uid=" + current["uid"] + ",reason=RuntimeGuaranteed",
+                            "-o", "jsonpath={.items[*].message}"], capture=True)
+            guarantee = events.stdout.strip() or None
+        print(json.dumps({"connected": True, "pod": current, "gpu_guarantee": guarantee}, indent=2))
     elif args.action == "start":
         if state:
             raise ValueError("An allocation is already recorded. Inspect status or stop it before starting another.")
