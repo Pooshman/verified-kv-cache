@@ -1,6 +1,6 @@
 # KV-cache manager design
 
-This is the proposed manager design. Only the byte-count test cases in `tests/flux/` run today. The manager, mapping proof, and inference adapter are not implemented.
+This is the proposed manager design. Flux currently checks only the byte-count examples in `tests/flux/`. The manager, mapping proof, and inference adapter are not implemented.
 
 ## Contents
 

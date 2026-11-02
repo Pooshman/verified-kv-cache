@@ -1,0 +1,11 @@
+avx: true, neon: false, simd128: false, f16c: true
+temp: 0.00 repeat-penalty: 1.00 repeat-last-n: 64
+retrieved the files in 10.126734ms
+loaded the model in 348.026369ms
+system
+You are a helpful assistant.
+user
+In one sentence, explain what a GPU does.
+assistant
+A GPU is a type of computer processing unit that can perform complex mathematical calculations and data processing tasks much faster than a CPU.
+26 tokens generated (116.03 token/s)
