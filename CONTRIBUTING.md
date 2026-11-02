@@ -99,7 +99,7 @@ python3 scripts/dsmlp.py stop
 
 `connect` uses native SSH. On Cortex its ignored local configuration selects the existing encrypted UCSD credential owner; credentials stay on Cortex. UCSD may require Purush to approve Duo. No password, private key, GitHub token, or browser session is copied to DSMLP. Other machines can set `DSMLP_HOST=YOUR_UCSD_USERNAME@dsmlp-login.ucsd.edu` and use native SSH authentication.
 
-`start` requests one medium-class GPU, four CPU cores and 16 GB RAM, using a fixed image digest. It queues a background container with a six-hour process lifetime. `start --cpu` requests CPU-only resources. The medium class has delivered an RTX A5000 and an A30; a particular model or immediate capacity is not guaranteed. `status` shows this checkout's recorded allocation and the scheduler's GPU guarantee when available. A six-hour process lifetime does not guarantee six hours of GPU access; the scheduler can preempt the pod after its guaranteed window. `run -- COMMAND ...` executes inside that container, never on the login node. For example:
+`start` requests one medium-class GPU, four CPU cores and 16 GB RAM, using a fixed image digest. It queues a background container with a six-hour process lifetime. `start --cpu` requests CPU-only resources. The medium class has delivered an RTX A5000, an A30, and an RTX PRO 6000 Blackwell MIG 1g.24gb slice; a particular model or immediate capacity is not guaranteed. `status` shows this checkout's recorded allocation and the scheduler's GPU guarantee when available. A six-hour process lifetime does not guarantee six hours of GPU access; the scheduler can preempt the pod after its guaranteed window. `run -- COMMAND ...` executes inside that container, never on the login node. For example:
 
 ```sh
 python3 scripts/dsmlp.py status
@@ -110,6 +110,8 @@ python3 scripts/dsmlp.py check flux
 `sync` transfers committed Git history to the existing campus checkout at `~/verified-kv-cache`. It requires clean checkouts and a fast-forward update. It preserves installed tools and refuses to overwrite changes. Commit experimental source changes in the container, then use `python3 scripts/dsmlp.py pull` to bring that history back with a fast-forward merge. Both directions refuse dirty or diverged checkouts. Machine connection settings and the current pod identity stay under ignored `.tools/dsmlp/`.
 
 The campus home has a 10 GB quota. Source and installed Rust/Flux tools persist there; builds use `/tmp/vkv-build` inside the container and disappear when it ends. Stop the allocation when finished. `stop` checks the recorded pod's owner label and identity before deleting it, then checks that it is gone. Other pods and persistent home files are preserved. The command uses DSMLP's installed launcher and Kubernetes client; it does not install a runner, service or recurring job.
+
+The [Candle inference experiment](experiments/candle-qwen/README.md) retains the original-engine recipe and actual results. Build on a CPU-only pod before requesting a GPU.
 
 ## Recorded results
 

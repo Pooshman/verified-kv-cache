@@ -1,0 +1,4 @@
+device=NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition MIG 1g.24gb
+driver_api=13000
+vmm_supported=1
+minimum_page_bytes=2097152

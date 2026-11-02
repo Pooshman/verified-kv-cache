@@ -31,3 +31,9 @@ There is no memory-manager adapter, mapped-address proof, injected failure, or o
 The current image/toolchain and target are a DSMLP recipe. Abdulaziz's reported RTX 5080 needs its own driver/toolkit/kernel check. A Blackwell GPU run on DSMLP cannot establish his server's configuration. See NVIDIA's [Blackwell compatibility guide](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html).
 
 Tool assistance selected and pinned this baseline, wrote the reproduction wrapper, ran setup/inference, and inspected integration sources. The original engine is unchanged. The teammates still own the manager implementation, proofs, adapter and interpretation, subject to the instructor's assistance policy.
+
+## Recorded run, November 1, 2026
+
+**Measured.** The pinned unchanged example built on a CPU-only DSMLP pod with CUDA 12.0.76 and Rust 1.98.0. The medium GPU request then supplied an RTX PRO 6000 Blackwell Max-Q **MIG 1g.24gb** device. Both fixed-prompt runs generated 26 tokens with identical printed prompt/completion text. The [result record](results/2026-11-01/result.json) names the executed recipe commit and binary/lock hashes; [first output](results/2026-11-01/run-1.txt) and [second output](results/2026-11-01/run-2.txt) retain upstream timing without a performance claim. Device capability results are in [the probe output](results/2026-11-01/probe.txt). The NVIDIA management query could not report parent-GPU memory; this allocation is a MIG slice, not the entire physical GPU.
+
+This establishes this binary/model combination on that DSMLP Blackwell allocation. It does not prove RTX 5080 compatibility or manager correctness.

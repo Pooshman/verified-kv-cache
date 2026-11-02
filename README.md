@@ -6,7 +6,7 @@ The KV cache stores attention data from earlier tokens. Its memory grows as a re
 
 CSE 291Y, Fall 2026. [Original submitted proposal (PDF)](docs/proposal.pdf).
 
-> Early development: the available code is a CUDA capability probe and two Flux test cases. The memory manager and inference-engine integration are not implemented yet.
+> Early development: the available code is a CUDA capability probe, two Flux test cases, and an unchanged-engine inference baseline. The memory manager and inference-engine integration are not implemented yet.
 
 ## Run the current checks
 
@@ -36,6 +36,7 @@ The Rust check exits successfully after formatting, compilation, and Clippy pass
 | [CUDA probe](examples/driver_probe.rs) | Queries the GPU, driver, virtual-memory support, and page size. No allocation or kernel runs. | `bash scripts/check-gpu.sh` on an NVIDIA host. |
 | [Passing Flux case](tests/flux/pass/lengths.rs) | Checks `valid <= prepared <= reserved` and numeric updates. | `bash scripts/check-flux.sh` must accept it. |
 | [Failing Flux case](tests/flux/fail/invalid_length.rs) | Deliberately returns a length beyond its stated capacity. | The same script must recognize its Flux refinement error. |
+| [Pinned Candle baseline](experiments/candle-qwen/README.md) | Runs the unchanged Qwen CUDA example with checked model hashes and retained outputs. | Two fixed-prompt runs generated matching text on DSMLP Blackwell. No adapter or manager check. |
 | [Rust library](src/lib.rs) | Empty package for the future manager. | The host check builds the package; it does not verify a manager. |
 
 The project builds on [vAttention](https://arxiv.org/abs/2405.04437) and [Flux](https://github.com/flux-rs/flux). The [technical document](docs/design.md#references) lists research references. Build results, scalar Flux checks, and GPU capability queries establish different facts; none currently establishes safe cache reuse.

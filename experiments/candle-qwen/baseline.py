@@ -98,10 +98,9 @@ def run(root, pin, destination):
             "--repeat-penalty", "1", "--sample-len", "128", "--prompt", PROMPT]
     results = []
     for index in (1, 2):
-        result = command(args, cwd=model, env=environment(), capture_output=True, timeout=600)
-        (destination / f"run-{index}.txt").write_text(result.stdout)
-        (destination / f"run-{index}.stderr.txt").write_text(result.stderr)
-        results.append(result.stdout)
+        with (destination / f"run-{index}.txt").open("w") as output, (destination / f"run-{index}.stderr.txt").open("w") as errors:
+            command(args, cwd=model, env=environment(), stdout=output, stderr=errors, timeout=600)
+        results.append((destination / f"run-{index}.txt").read_text())
     decoded = []
     counts = []
     for output in results:
