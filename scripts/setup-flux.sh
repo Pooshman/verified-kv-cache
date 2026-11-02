@@ -17,12 +17,20 @@ if [ -n "$(git -C .tools/flux-src status --porcelain)" ]; then
     exit 1
 fi
 git -C .tools/flux-src checkout --detach "$flux_revision"
-curl --fail --location --retry 2 https://github.com/Z3Prover/z3/releases/download/z3-5.3.1/z3-5.3.1-x64-glibc-2.39.zip -o .tools/downloads/z3.zip
-printf '%s\n' 'acca9625e8cc8edeb9647b653a1bd696544ddeb5d1c2970a4576734a0c175b40  .tools/downloads/z3.zip' | sha256sum -c -
+curl --fail --location --retry 2 https://github.com/Z3Prover/z3/releases/download/z3-5.3.1/z3_solver-5.3.1.0-py3-none-manylinux_2_27_x86_64.whl -o .tools/downloads/z3.whl
+printf '%s\n' '3e2e00bc80e776849d917daa194f33759ffa61d6528a859cfc4923ee3277a386  .tools/downloads/z3.whl' | sha256sum -c -
 curl --fail --location --retry 2 https://github.com/ucsd-progsys/liquid-fixpoint/releases/download/nightly/fixpoint-x86_64-linux-gnu.tar.gz -o .tools/downloads/fixpoint.tar.gz
 printf '%s\n' '7f23b085b848d42ce91618c722cf867ca16e2b570d5d2427138ed80a99d80f9a  .tools/downloads/fixpoint.tar.gz' | sha256sum -c -
-unzip -qo .tools/downloads/z3.zip -d .tools/downloads/z3
-install -m755 .tools/downloads/z3/z3-5.3.1-x64-glibc-2.39/bin/z3 .tools/toolchain/bin/z3
+python3 - <<'Z3PY'
+from pathlib import Path
+from zipfile import ZipFile
+with ZipFile('.tools/downloads/z3.whl') as archive:
+    members = [name for name in archive.namelist() if name.endswith('/bin/z3')]
+    assert len(members) == 1, 'Expected one Z3 executable in the pinned wheel'
+    target = Path('.tools/toolchain/bin/z3')
+    target.write_bytes(archive.read(members[0]))
+    target.chmod(0o755)
+Z3PY
 tar xzf .tools/downloads/fixpoint.tar.gz -C .tools/toolchain/bin
 chmod +x .tools/toolchain/bin/fixpoint
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"

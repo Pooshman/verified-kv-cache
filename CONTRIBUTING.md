@@ -6,7 +6,7 @@ Choose the checks your machine supports. The Rust package and documentation chec
 |---|---|---|
 | Rust | Git, rustup | `bash scripts/check-host.sh` |
 | Documentation | Python 3.10 or later | `python3 scripts/check-docs.py` |
-| Flux | Linux x86_64, rustup, C/C++ build tools, curl, unzip, tar | `bash scripts/check-flux.sh` after installation below |
+| Flux | Linux x86_64, rustup, C/C++ build tools, curl, Python 3, tar | `bash scripts/check-flux.sh` after installation below |
 | NVIDIA capability | Linux, NVIDIA GPU and driver | `bash scripts/check-gpu.sh` |
 
 ## Clone and check
@@ -33,7 +33,7 @@ bash scripts/check-flux.sh
 
 Flux must accept [the passing test](tests/flux/pass/lengths.rs) and reject [the failing test](tests/flux/fail/invalid_length.rs) with the expected refinement error. The script returns success only after both results. An ordinary compiler error or missing tool does not count as expected rejection. Outputs stay under ignored `.tools/proof-results`.
 
-The downloaded Z3 binary requires glibc 2.39 or later. Older Linux systems need a separately checked solver build. On macOS, use the host checks locally and run Flux on Cortex.
+The pinned Z3 executable comes from the official manylinux wheel and requires glibc 2.27 or later, including DSMLP's Ubuntu 22.04 image. On macOS, use the host checks locally and run Flux on Cortex.
 
 <details>
 <summary>Toolchain versions and installation details</summary>
@@ -70,7 +70,7 @@ References: [NVIDIA GPU table](https://developer.nvidia.com/cuda/gpus), [Blackwe
 |---|---|---|
 | Cortex, RTX 4060 Laptop | Host, Flux, and capability checks have passed. | Commands below. |
 | Abdulaziz's RTX 5080 server | GPU is reported; OS, driver, and tools are unverified. GitHub Write access is active as `abdulaziz1928`. | [Onboarding issue](https://github.com/Pooshman/verified-kv-cache/issues/7). |
-| DSMLP | Application submitted; allocation pending. | [Access issue](https://github.com/Pooshman/verified-kv-cache/issues/9). |
+| DSMLP | Access enabled through December 12, 2026. RTX A5000 and A30 capability probes passed, each with 24 GB VRAM and 2 MiB minimum pages. | Use the medium GPU class below. [Setup evidence](https://github.com/Pooshman/verified-kv-cache/issues/9). |
 
 Use separate accounts and clones on shared hardware. Agree on access to Abdulaziz's server with him. DSMLP application details stay in its issue; each teammate needing access submits their own request.
 
@@ -84,6 +84,32 @@ node ~/.life-os-client/current/tools/cortex-run/cortex-run.mjs 'cd /home/pooshma
 Replace the final script with `scripts/check-flux.sh` or `scripts/check-gpu.sh`. The ignored `.tools/cortex-env.sh` selects Cortex's existing Rust paths and is specific to that machine.
 
 </details>
+
+## Use DSMLP
+
+Cortex is configured to operate Purush's DSMLP account. From this checkout, an agent can run:
+
+```sh
+python3 scripts/dsmlp.py connect
+python3 scripts/dsmlp.py start
+python3 scripts/dsmlp.py sync
+python3 scripts/dsmlp.py check all
+python3 scripts/dsmlp.py stop
+```
+
+`connect` uses native SSH. On Cortex its ignored local configuration selects the existing encrypted UCSD credential owner; credentials stay on Cortex. UCSD may require Purush to approve Duo. No password, private key, GitHub token, or browser session is copied to DSMLP. Other machines can set `DSMLP_HOST=YOUR_UCSD_USERNAME@dsmlp-login.ucsd.edu` and use native SSH authentication.
+
+`start` requests one medium-class GPU, four CPU cores and 16 GB RAM, using a fixed image digest. It queues a background container with a six-hour process lifetime. `start --cpu` requests CPU-only resources. The medium class has delivered an RTX A5000 and an A30; a particular model or immediate capacity is not guaranteed. `status` shows this checkout's recorded allocation. `run -- COMMAND ...` executes inside that container, never on the login node. For example:
+
+```sh
+python3 scripts/dsmlp.py status
+python3 scripts/dsmlp.py run -- nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+python3 scripts/dsmlp.py check flux
+```
+
+`sync` transfers committed Git history to the existing campus checkout at `~/verified-kv-cache`. It requires clean checkouts and a fast-forward update. It preserves installed tools and refuses to overwrite changes. Commit experimental source changes in the container, then use `python3 scripts/dsmlp.py pull` to bring that history back with a fast-forward merge. Both directions refuse dirty or diverged checkouts. Machine connection settings and the current pod identity stay under ignored `.tools/dsmlp/`.
+
+The campus home has a 10 GB quota. Source and installed Rust/Flux tools persist there; builds use `/tmp/vkv-build` inside the container and disappear when it ends. Stop the allocation when finished. `stop` checks the recorded pod's owner label and identity before deleting it, then checks that it is gone. Other pods and persistent home files are preserved. The command uses DSMLP's installed launcher and Kubernetes client; it does not install a runner, service or recurring job.
 
 ## Recorded results
 
