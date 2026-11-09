@@ -10,11 +10,9 @@ Requests A and B start with separate blocks of GPU memory, called pages. A grows
 
 CUDA lets us give A consecutive addresses even when its physical pages are scattered across the GPU. We’re using Rust to track who owns each page and Flux, a checker for Rust, to check that new pages go at the right address and fit within the reserved space.
 
-## Start here
+## Project status
 
-**First task:** trace how one request gets its first usable page. Decide when the request can use it and who keeps track of the page if mapping succeeds but enabling access fails. [Shared contracts issue](https://github.com/Pooshman/verified-kv-cache/issues/1)
-
-The repo has a CUDA capability probe, two small Flux examples, and a Qwen run for comparison. The page manager and the reuse test are the next milestone. [First GPU test milestone](https://github.com/Pooshman/verified-kv-cache/milestone/1)
+The repository includes a CUDA capability probe, two Flux examples that check byte counts, and a Qwen inference baseline. The Rust cache manager and the GPU reuse test described above are planned.
 
 - [Set up the repo and run the checks](CONTRIBUTING.md)
 - [Read the memory model and test steps](docs/design.md)

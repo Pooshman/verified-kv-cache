@@ -127,13 +127,7 @@ The [submitted proposal](proposal.pdf) defines the full scope: a Rust manager, m
 
 We ask which ownership and address rules Rust and Flux can establish in the real CUDA-backed manager, and what overhead it introduces in an inference engine. A model that does not constrain the actual CUDA calls is insufficient.
 
-| Step | Result needed before moving on | Current work |
-|---|---|---|
-| Agree on the interface | Byte units, alignment, cache identity, ownership, and the success and failure states of each operation. Trace zero length, wrong-cache use, partial failure, uncertain completion, and destruction order. | [Shared contracts](https://github.com/Pooshman/verified-kv-cache/issues/1) |
-| Try one real page and one mapping proof | GPU allocation, mapping, clearing, readback, and cleanup; in parallel, Flux accepts a concrete mapping-address relation and rejects a wrong one. Inspect the engine's cache interface alongside these experiments. | [CUDA wrapper](https://github.com/Pooshman/verified-kv-cache/issues/2), [Flux mapping](https://github.com/Pooshman/verified-kv-cache/issues/3) |
-| Join them in the manager | The A/B/C test above uses exact physical pages. Every allocation retains an owner during setup, use, reuse, and quarantine. | [GPU reuse test](https://github.com/Pooshman/verified-kv-cache/issues/4) |
-| Cover error paths and misuse | Deterministic failures at allocation, mapping, access setup, clearing, completion, and cleanup. Test empty requests, exact capacity, capacity rejection, page boundaries, wrong-cache use, retirement orders, and repeated reuse. | [Failure tests](https://github.com/Pooshman/verified-kv-cache/issues/5) |
-| Connect an inference engine | A pinned original-cache baseline and adapter that supports prompt processing, token generation, growth, and retirement. | [Engine integration](https://github.com/Pooshman/verified-kv-cache/issues/6) |
+See the [project roadmap](roadmap.md) for the order of work and the evidence needed to finish each milestone.
 
 Keep unsafe CUDA calls in a small wrapper. Document each call's preconditions, result, failure meaning, and driver reference, including launch and wait helpers. Query page size on each GPU. The proposal's 2 MB observation and 300-line wrapper estimate are not implementation requirements.
 

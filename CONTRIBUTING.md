@@ -129,7 +129,7 @@ The original proposal's SHA-256 is `e04572ff25c49e8d73a735460cf433e362f3197b5406
 
 Both teammates can push normal commits directly to `main`. Pull requests and teammate approvals are optional. Force pushes and deletion of `main` are blocked.
 
-Use [Issues](https://github.com/Pooshman/verified-kv-cache/issues) for assignments and progress. Agree on one owner and a concrete result for each task, then coordinate changes to shared types and contracts. Update its issue when starting, blocked, or handing it over. Close it when the result is on `main` and checked. Roles remain unassigned.
+Start with the [project roadmap](docs/roadmap.md) for milestone order and completion criteria. Use [Issues](https://github.com/Pooshman/verified-kv-cache/issues) for assignments and progress. Agree on one owner and a concrete result for each task, then coordinate changes to shared types and contracts. Update its issue when starting, blocked, or handing it over. Close it when the result is on `main` and checked. Roles remain unassigned.
 
 Pull the latest commits before starting. Make a focused change, run the relevant checks, commit with a message explaining it, and push. Record exact commands and observed results in the commit or issue. Run the host and documentation checks for ordinary changes, Flux for its test cases or scripts, and the NVIDIA probe for changes to that example. Hosted CI is inactive; no workflow or runner is configured.
 
