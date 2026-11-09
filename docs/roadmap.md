@@ -1,15 +1,78 @@
-# Project roadmap
+# Project map
 
-Use this checklist for project milestones. Use GitHub Issues to assign, discuss, and close individual tasks. Tick a milestone here when its result is checked and the evidence is linked from the relevant issue or experiment.
+**Start with the [one-page trace](https://github.com/Pooshman/verified-kv-cache/issues/1).** Machine setup, course requirements, and the first Candle investigations can run alongside it.
 
-- [x] **Establish a reference run.** Reproduce the pinned Candle and Qwen run on an NVIDIA GPU and save the setup and outputs. [Baseline experiment](../experiments/candle-qwen/README.md)
-- [ ] **Allocate, grow, and reuse GPU memory.** Show that A can grow without moving its starting address, C receives an exact page from A after it is cleared, and B’s data stays intact. Show that failed growth keeps unfinished memory out of use and that Flux rejects a wrong mapping address. [Live milestone and task status](https://github.com/Pooshman/verified-kv-cache/milestone/1)
-- [ ] **Connect the manager to inference.** Document Candle’s cache interface and completion rules, then run a pinned prompt through the original and adapted paths. Show that the adapted path uses the manager for growth and retirement. [Baseline and adapter boundary](https://github.com/Pooshman/verified-kv-cache/issues/6) · [Engine integration findings](design.md#engine-integration-findings)
-- [ ] **Evaluate and submit.** Record correctness results, compare memory use and runtime against the original engine under the same conditions, and explain which guarantees were checked and which assumptions remain. Confirm the submission requirements with staff. [Evaluation plan](design.md#evaluation-and-submission) · [Delivery requirements](https://github.com/Pooshman/verified-kv-cache/issues/8)
+Arrows show prerequisites. Open a task below for its starting file, estimate, and finish line. Update assignees and status on the [work board](https://github.com/users/Pooshman/projects/6/views/1).
 
-## Order of work for the GPU milestone
+```mermaid
+flowchart LR
+    T["#1 Trace"] --> C["#2 CUDA"]
+    T --> F["#3 Flux"]
+    C --> J["G6 Connect"]
+    F --> J
+    J --> R["#4 Reuse"]
+    J --> X["#5 Failures"]
+    R -. "growth works" .-> X
+    L["A1 Layout"] --> O["A3 One layer"]
+    V["A2 Ownership"] --> O
+    J --> O
+    O --> M["A4 Full model"]
+    R --> M
+    X --> M
+    M --> G["A5 Page crossing"]
+    L --> P["E1 Recipe"]
+    M --> Q["E2 Correctness"]
+    G --> Q
+    P --> Q
+    Q --> B["E3 Benchmark"]
+    R --> U["E4 Guarantees"]
+    X --> U
+    H["#8 Course rules"] --> D["D1 Talk"]
+    R --> D
+    D --> S["D2 Package"]
+    B --> S
+    U --> S
+    S --> Z["D3 Submit"]
+```
 
-1. Agree on how one request gets a usable page and who keeps ownership if setup fails. [Shared contracts](https://github.com/Pooshman/verified-kv-cache/issues/1)
-2. Use that contract to try a real one-page mapping and readback, and to check the address rule in Flux. Compare results before joining the two pieces. [CUDA wrapper](https://github.com/Pooshman/verified-kv-cache/issues/2) · [Flux mapping](https://github.com/Pooshman/verified-kv-cache/issues/3)
-3. Run the A, B, and C test on the combined manager. [GPU reuse test](https://github.com/Pooshman/verified-kv-cache/issues/4)
-4. Force growth and completion failures and check that affected pages retain an owner and stay out of the reuse pool. [Failure tests](https://github.com/Pooshman/verified-kv-cache/issues/5)
+## GPU
+
+| Task | Needs |
+| --- | --- |
+| [#1 Trace one page](https://github.com/Pooshman/verified-kv-cache/issues/1) | — |
+| [#7 Run setup checks](https://github.com/Pooshman/verified-kv-cache/issues/7) | — |
+| [#8 Confirm course rules](https://github.com/Pooshman/verified-kv-cache/issues/8) | — |
+| [#2 Map a page](https://github.com/Pooshman/verified-kv-cache/issues/2) | #1 |
+| [#3 Check the address](https://github.com/Pooshman/verified-kv-cache/issues/3) | #1 |
+| [G6 Connect Flux to CUDA](https://github.com/Pooshman/verified-kv-cache/issues/15) | #2, #3 |
+| [#4 Show reuse](https://github.com/Pooshman/verified-kv-cache/issues/4) | G6 |
+| [#5 Test failures](https://github.com/Pooshman/verified-kv-cache/issues/5) | G6 and growth working in #4 |
+
+## Adapter
+
+| Task | Needs |
+| --- | --- |
+| [A1 Pick a cache layout](https://github.com/Pooshman/verified-kv-cache/issues/16) | — |
+| [A2 Test tensor ownership](https://github.com/Pooshman/verified-kv-cache/issues/17) | — |
+| [A3 Adapt one layer](https://github.com/Pooshman/verified-kv-cache/issues/18) | A1, A2, G6 |
+| [A4 Adapt the full model](https://github.com/Pooshman/verified-kv-cache/issues/19) | A3, #4, #5 |
+| [A5 Cross a page boundary](https://github.com/Pooshman/verified-kv-cache/issues/20) | A4 |
+
+## Evaluation
+
+The [pinned baseline](../experiments/candle-qwen/README.md) already runs. These tasks compare it with the adapted engine.
+
+| Task | Needs |
+| --- | --- |
+| [E1 Define the comparison](https://github.com/Pooshman/verified-kv-cache/issues/21) | A1 |
+| [E2 Compare generated tokens](https://github.com/Pooshman/verified-kv-cache/issues/22) | A4, A5, E1 |
+| [E3 Measure time and memory](https://github.com/Pooshman/verified-kv-cache/issues/23) | E2 |
+| [E4 Audit the guarantees](https://github.com/Pooshman/verified-kv-cache/issues/24) | #4, #5 |
+
+## Submission
+
+| Task | Needs |
+| --- | --- |
+| [D1 Outline the talk](https://github.com/Pooshman/verified-kv-cache/issues/25) | #8, #4 |
+| [D2 Assemble the submission](https://github.com/Pooshman/verified-kv-cache/issues/26) | D1, E2–E4 |
+| [D3 Rehearse and submit](https://github.com/Pooshman/verified-kv-cache/issues/27) | D2 |
