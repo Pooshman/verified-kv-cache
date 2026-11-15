@@ -1,9 +1,6 @@
-# Project assistance
+# Repository Guide
 
-Read [README](README.md), [the development guide](CONTRIBUTING.md), and [the manager design and evaluation](docs/design.md) first. Follow the latest teammate instructions. Setup, probes, and requested examples are allowed. A design discussion does not authorize implementing the whole manager.
-
-Keep code and proof claims separate. Name the files Rust compiled, the files Flux checked, the negative controls rejected, and the behavior run on an NVIDIA GPU. The [trust boundary](docs/design.md#what-still-needs-to-be-proved) owns the guarantee and assumption reference. A smoke test is not a verified manager.
-
-Keep handles private. Preserve ownership through partial failure and distinguish prepared capacity from completed valid data. Uncertain GPU completion cannot justify reuse. The CUDA wrapper and mapped-prefix proof are unfinished work.
-
-Use Issues for work and commits for change history. Pull requests and teammate approvals are optional. Agree on ownership together. Do not invent deadlines, authorship, licensing, or evidence. Change access or enable CI and runners only within explicit authorization and a verified resource arrangement. Do not spend money or share credentials.
+- Read [README.md](README.md) and [docs/design.md](docs/design.md) first.
+- Run `bash scripts/check-host.sh` and `python3 scripts/check-docs.py` locally after changes.
+- Run `bash scripts/check-flux.sh` and `bash scripts/check-gpu.sh` on Cortex or DSMLP for Flux and CUDA changes.
+- Do not modify `docs/proposal.pdf` (checked by `scripts/check-docs.py`).

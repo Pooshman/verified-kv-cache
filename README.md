@@ -1,21 +1,35 @@
-# Verified KV-cache
+# Verified KV-Cache (`verified-kv-cache`)
 
-When a language model generates text, it keeps data from earlier tokens in GPU memory so it can use that data again. That data is called the **KV cache**. We’re building a Rust library that gives each request more GPU memory as it grows and safely reuses that memory when the request finishes.
+CSE 291Y (Fall 2026) research project by Purush Ram and Abdulaziz Al-Shahrani.
+[Project Proposal (PDF)](docs/proposal.pdf) · [Technical Design](docs/design.md) · [Candle Qwen Baseline](experiments/candle-qwen/README.md)
 
-## The first GPU test
+We are building a GPU KV-cache memory manager in Rust modeled after [vAttention](https://arxiv.org/abs/2405.04437) and verifying its memory-isolation and address-mapping invariants with [Flux](https://github.com/flux-rs/flux).
 
-Requests A and B start with separate blocks of GPU memory, called pages. A grows by adding a page without changing its starting address. When A finishes, C gets one of A’s old pages. The test checks that the page is clear before C writes to it and that B’s data stays intact.
+Instead of maintaining a software block table like PagedAttention, vAttention reserves a contiguous virtual address range per LLM request and maps physical GPU pages on demand through the CUDA Virtual Memory Management (VMM) driver API (`cuMemAddressReserve`, `cuMemCreate`, `cuMemMap`, `cuMemSetAccess`, `cuMemUnmap`). Because the CUDA driver accepts raw `u64` offsets, allows duplicate physical-page mappings, and leaves previous tenants' data in unmapped pages ([CVE-2026-53923](https://advisories.gitlab.com/pypi/vllm/CVE-2026-53923/)), our manager splits verification across:
 
-![A and B start with separate GPU pages. A adds a page as it grows. C reuses A’s cleared page while B keeps its data.](docs/assets/memory-reuse.svg)
+1. **Rust Ownership & Typestate:** Non-copyable page handles (`PhysicalPage<Dirty>` $\to$ `PhysicalPage<Clean>`) prevent double-mapping and force scrubbing before reuse.
+2. **Flux Refinement Types:** Refined lengths and offsets (`Lengths[@valid, @prepared, @reserved]`) prove at compile time that each newly mapped page sits at `base + prepared`, fits within `reserved`, and bounds all reader/writer slices.
 
-CUDA lets us give A consecutive addresses even when its physical pages are scattered across the GPU. We’re using Rust to track who owns each page and Flux, a checker for Rust, to check that new pages go at the right address and fit within the reserved space.
+![Memory reuse test: A and B start with separate GPU pages; A grows by mapping a second page; after A retires, C reuses A's page only after scrubbing while B stays intact.](docs/assets/memory-reuse.svg)
 
-## Project status
+## Repository Layout
 
-The repository includes a CUDA capability probe, two Flux examples that check byte counts, and a Qwen inference baseline. The Rust cache manager and the GPU reuse test described above are planned.
+| Path | Contents |
+|---|---|
+| `src/` | Rust KV-cache manager and CUDA VMM wrapper (in progress) |
+| `examples/driver_probe.rs` | Standalone CUDA VMM capability and page-granularity probe |
+| `tests/flux/pass/lengths.rs` | Passing Flux refinement proofs for `Lengths[@v, @p, @r]` |
+| `tests/flux/fail/invalid_length.rs` | Negative control rejected by Flux (`E0999`) |
+| `experiments/candle-qwen/` | Reproducible Candle 0.11.1 `Qwen2.5-0.5B-Instruct` CUDA baseline |
+| `docs/design.md` | Memory model, Rust/Flux contracts, and Candle adapter notes |
+| `docs/proposal.pdf` | Submitted project proposal |
 
-- [Set up the repo and run the checks](CONTRIBUTING.md)
-- [Read the memory model and test steps](docs/design.md)
-- [See the Qwen baseline run](experiments/candle-qwen/README.md)
+## Running Checks
 
-CSE 291Y, Fall 2026. [Submitted proposal (PDF)](docs/proposal.pdf)
+| Check | Command |
+|---|---|
+| Rust (`rustfmt`, `cargo check`, `clippy`) | `bash scripts/check-host.sh` |
+| Docs & links | `python3 scripts/check-docs.py` |
+| Flux proofs (Linux x86_64) | `bash scripts/setup-flux.sh && bash scripts/check-flux.sh` |
+| CUDA VMM capability probe (NVIDIA Linux) | `bash scripts/check-gpu.sh` |
+| UCSD DSMLP GPU pod helper | `python3 scripts/dsmlp.py status` (`connect`, `start`, `sync`, `check all`, `stop`) |
