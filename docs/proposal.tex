@@ -19,6 +19,9 @@
 \newlength{\titleblockshift}
 \setlength{\titleblockshift}{24pt}
 \makeatletter
+\AddToHook{cmd/@typeset@author@bx/before}{%
+  \setlength{\author@bx@wd}{13em}%
+}
 \AddToHook{cmd/@printtopmatter/before}{%
   \setbox\mktitle@bx=\vbox{%
     \kern-\titleblockshift
