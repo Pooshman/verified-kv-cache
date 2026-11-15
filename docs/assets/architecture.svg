@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="660" viewBox="0 0 1080 660" role="img" aria-labelledby="title desc">
-  <title id="title">Verified KV-cache: target architecture</title>
-  <desc id="desc">Candle Qwen calls the KV manager and receives checked device views. Rust checks page ownership; Flux checks bounds. A trusted CUDA VMM wrapper configures the GPU MMU. Contiguous virtual slots a0, a1, a2 and b0, b1 map to separate, scattered physical pages. Dashed slots are reserved but unmapped. The page pool cycles from Clean to Used on map, Used to Dirty on unmap, and Dirty to Clean on scrub.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="956" viewBox="0 0 1040 956" role="img" aria-labelledby="title desc">
+  <title id="title">Verified KV-cache: layered target architecture</title>
+  <desc id="desc">Four layers run from top to bottom: Candle Qwen engine and adapter, safe Rust and Flux KV cache manager, trusted unsafe CUDA VMM wrapper, and NVIDIA GPU. The engine calls reserve, grow and retire and receives a checked virtual slice from the manager. Inside the manager, Flux checks each request's valid, prepared and reserved bounds; Rust ownership controls the page pool's Clean to Used to Dirty to scrub to Clean cycle. The manager calls map, unmap and scrub through the wrapper, which issues CUDA driver calls to program the GPU MMU. Contiguous virtual slots a0, a1, a2 and b0, b1 map through the MMU to separate, scattered physical pages. Dashed slots are unmapped. No arrow bypasses a layer.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id="arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0 10 4 0 8Z" fill="#536174"/>
     </marker>
     <marker id="arrow-a" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="7" orient="auto">
@@ -25,10 +25,12 @@
     </g>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #253345; }
-      .heading { font-size: 20px; font-weight: 650; }
+      .heading { font-size: 21px; font-weight: 650; }
       .label { font-size: 15px; fill: #536174; }
+      .small { font-size: 13px; fill: #536174; }
+      .cell { font-size: 15px; text-anchor: middle; dominant-baseline: middle; }
       .slot { font-size: 19px; text-anchor: middle; dominant-baseline: middle; }
-      .flow { fill: none; stroke: #536174; stroke-width: 1.6; marker-end: url(#arrow); }
+      .flow { fill: none; stroke: #536174; stroke-width: 1.7; marker-end: url(#arrow); }
       .a { fill: #e9e4fa; stroke: #8c80bd; stroke-width: 1.4; }
       .b { fill: #ffead7; stroke: #cd945d; stroke-width: 1.4; }
       .empty { fill: #fff; stroke: #b7c0cc; stroke-width: 1.4; stroke-dasharray: 5 4; }
@@ -36,106 +38,132 @@
       .dirty { fill: url(#dirty); stroke: #a0a8b4; stroke-width: 1.4; }
     </style>
   </defs>
-  <rect width="1080" height="660" rx="12" fill="#fff"/>
-  <text x="36" y="40" font-size="25" font-weight="700">Verified KV-cache</text>
-  <text x="1044" y="39" class="label" text-anchor="end">Target architecture</text>
+  <rect width="1040" height="956" rx="12" fill="#fff"/>
+  <text x="40" y="35" font-size="23" font-weight="700">Verified KV-cache</text>
+  <text x="1000" y="34" class="label" text-anchor="end">Target architecture</text>
 
-  <rect x="36" y="78" width="216" height="108" rx="10" fill="#f6f8fb" stroke="#c5cdd8"/>
-  <text x="58" y="115" class="heading">Candle Qwen</text>
-  <text x="58" y="143" class="label">Engine + adapter</text>
-  <rect x="58" y="157" width="16" height="10" rx="2" fill="#c5cdd8"/>
-  <rect x="80" y="157" width="16" height="10" rx="2" fill="#c5cdd8"/>
-  <rect x="102" y="157" width="16" height="10" rx="2" fill="#c5cdd8"/>
-  <path d="M126 162h26" class="flow"/>
-
-  <path d="M252 112H362" class="flow"/>
-  <text x="307" y="101" class="label" text-anchor="middle">grow / retire</text>
-  <path d="M362 158H252" class="flow"/>
-  <text x="307" y="148" class="label" text-anchor="middle">ptr, len</text>
-
-  <rect x="362" y="78" width="346" height="108" rx="10" fill="#f2f7fb" stroke="#7898b0" stroke-width="1.5"/>
-  <text x="384" y="114" class="heading">KV manager</text>
-  <use href="#lock" x="384" y="138"/>
-  <text x="407" y="153" font-size="15">Rust ownership</text>
-  <use href="#check" x="552" y="139"/>
-  <text x="577" y="153" font-size="15">Flux bounds</text>
-
-  <path d="M708 132H818" class="flow"/>
-  <text x="763" y="120" class="label" text-anchor="middle">map / unmap</text>
-  <rect x="818" y="78" width="226" height="108" rx="10" fill="#fff8ed" stroke="#cca367" stroke-width="1.5"/>
-  <text x="840" y="115" class="heading">CUDA VMM</text>
-  <text x="840" y="143" class="label">Trusted wrapper</text>
-  <text x="840" y="167" font-size="13" fill="#87602d">unsafe</text>
-
-  <rect x="36" y="226" width="1008" height="302" rx="12" fill="#fbfcfe" stroke="#d9dfe7"/>
-  <text x="58" y="254" font-size="14" font-weight="650" fill="#536174">NVIDIA GPU</text>
-  <path d="M931 186V382H896" class="flow"/>
-  <text x="946" y="213" class="label">mappings</text>
-  <path d="M176 186V323H220" class="flow"/>
-  <text x="190" y="213" class="label">attention</text>
-
-  <text x="58" y="327" class="label">Virtual slots</text>
-  <text x="220" y="286" font-size="16" font-weight="650" fill="#6356ac">Request A</text>
-  <text x="676" y="286" font-size="16" font-weight="650" fill="#b76728">Request B</text>
-  <rect x="220" y="300" width="76" height="46" class="a"/>
-  <rect x="296" y="300" width="76" height="46" class="a"/>
-  <rect x="372" y="300" width="76" height="46" class="a"/>
-  <rect x="448" y="300" width="76" height="46" class="empty"/>
-  <rect x="524" y="300" width="76" height="46" class="empty"/>
-  <rect x="676" y="300" width="76" height="46" class="b"/>
-  <rect x="752" y="300" width="76" height="46" class="b"/>
-  <rect x="828" y="300" width="76" height="46" class="empty"/>
-  <g class="slot">
-    <text x="258" y="324">a₀</text>
-    <text x="334" y="324">a₁</text>
-    <text x="410" y="324">a₂</text>
-    <text x="714" y="324">b₀</text>
-    <text x="790" y="324">b₁</text>
+  <g id="engine">
+    <rect x="280" y="64" width="480" height="76" rx="10" fill="#f6f8fb" stroke="#aebcca" stroke-width="1.4"/>
+    <text x="520" y="97" class="heading" text-anchor="middle">Candle Qwen</text>
+    <text x="520" y="122" class="label" text-anchor="middle">LLM engine + adapter</text>
   </g>
-  <text x="524" y="285" font-size="13" fill="#6c7787" text-anchor="middle">unmapped</text>
-
-  <rect x="204" y="367" width="692" height="30" rx="6" fill="#edf1f6"/>
-  <text x="58" y="387" font-size="16" font-weight="650">GPU MMU</text>
-  <g fill="none" stroke-width="1.7">
-    <path d="M258 346 258 449" stroke="#6356ac" marker-end="url(#arrow-a)"/>
-    <path d="M334 346 410 449" stroke="#6356ac" marker-end="url(#arrow-a)"/>
-    <path d="M410 346 486 449" stroke="#6356ac" marker-end="url(#arrow-a)"/>
-    <path d="M714 346 562 449" stroke="#b76728" marker-end="url(#arrow-b)"/>
-    <path d="M790 346 714 449" stroke="#b76728" marker-end="url(#arrow-b)"/>
+  <g id="engine-manager">
+    <path d="M450 140V204" class="flow"/>
+    <text x="432" y="177" class="label" text-anchor="end">reserve / grow / retire</text>
+    <path d="M590 204V140" class="flow"/>
+    <text x="608" y="177" class="label">checked (ptr, len)</text>
   </g>
 
-  <text x="58" y="472" class="label">Physical pages</text>
-  <text x="58" y="494" font-size="13" fill="#6c7787">2 MiB each</text>
-  <rect x="228" y="450" width="60" height="48" class="a"/>
-  <rect x="304" y="450" width="60" height="48" class="clean"/>
-  <rect x="380" y="450" width="60" height="48" class="a"/>
-  <rect x="456" y="450" width="60" height="48" class="a"/>
-  <rect x="532" y="450" width="60" height="48" class="b"/>
-  <rect x="608" y="450" width="60" height="48" class="dirty"/>
-  <rect x="684" y="450" width="60" height="48" class="b"/>
-  <g class="slot">
-    <text x="258" y="475">A</text>
-    <text x="334" y="475" font-size="13">Clean</text>
-    <text x="410" y="475">A</text>
-    <text x="486" y="475">A</text>
-    <text x="562" y="475">B</text>
-    <text x="638" y="475" font-size="13">Dirty</text>
-    <text x="714" y="475">B</text>
-  </g>
-  <text x="784" y="478" class="label">Page pool</text>
+  <g id="manager">
+    <rect x="64" y="204" width="912" height="232" rx="12" fill="#f2f7fb" stroke="#7898b0" stroke-width="1.5"/>
+    <text x="88" y="239" class="heading">KV Cache Manager</text>
+    <text x="952" y="238" class="label" text-anchor="end">Safe Rust + Flux</text>
 
-  <text x="58" y="582" font-size="16" font-weight="650">Page reuse</text>
-  <rect x="274" y="554" width="114" height="42" rx="6" class="clean"/>
-  <text x="331" y="576" class="slot" font-size="16">Clean</text>
-  <path d="M388 575H488" class="flow"/>
-  <text x="438" y="563" class="label" text-anchor="middle">map</text>
-  <rect x="488" y="554" width="114" height="42" rx="6" fill="#edf1f6" stroke="#8e9cad" stroke-width="1.4"/>
-  <text x="545" y="576" class="slot" font-size="16">Used</text>
-  <path d="M602 575H702" class="flow"/>
-  <text x="652" y="563" class="label" text-anchor="middle">unmap</text>
-  <rect x="702" y="554" width="114" height="42" rx="6" class="dirty"/>
-  <text x="759" y="576" class="slot" font-size="16">Dirty</text>
-  <path d="M759 596V628H331V596" class="flow"/>
-  <rect x="517" y="617" width="56" height="23" fill="#fff"/>
-  <text x="545" y="633" class="label" text-anchor="middle">scrub</text>
+    <g id="bounds">
+      <rect x="88" y="260" width="386" height="154" rx="8" fill="#fff" stroke="#c5d4e0"/>
+      <text x="108" y="287" font-size="16" font-weight="600">Request bounds</text>
+      <use href="#check" x="398" y="272"/>
+      <text x="423" y="286" class="small">Flux</text>
+      <text x="110" y="322" class="cell">A</text>
+      <rect x="140" y="305" width="90" height="32" class="a"/>
+      <rect x="230" y="305" width="98" height="32" class="a"/>
+      <rect x="328" y="305" width="102" height="32" class="a"/>
+      <text x="185" y="322" class="cell">valid</text>
+      <text x="279" y="322" class="cell">prepared</text>
+      <text x="379" y="322" class="cell">reserved</text>
+      <text x="110" y="369" class="cell">B</text>
+      <rect x="140" y="352" width="90" height="32" class="b"/>
+      <rect x="230" y="352" width="98" height="32" class="b"/>
+      <rect x="328" y="352" width="102" height="32" class="b"/>
+      <text x="185" y="369" class="cell">valid</text>
+      <text x="279" y="369" class="cell">prepared</text>
+      <text x="379" y="369" class="cell">reserved</text>
+    </g>
+
+    <g id="page-pool">
+      <rect x="498" y="260" width="454" height="154" rx="8" fill="#fff" stroke="#c5d4e0"/>
+      <text x="518" y="287" font-size="16" font-weight="600">Page pool</text>
+      <use href="#lock" x="872" y="270"/>
+      <text x="894" y="286" class="small">Rust</text>
+      <rect x="518" y="318" width="108" height="36" rx="5" class="clean"/>
+      <text x="572" y="337" class="cell">Clean</text>
+      <path d="M626 336H666" class="flow"/>
+      <text x="646" y="309" class="small" text-anchor="middle">map</text>
+      <rect x="666" y="318" width="108" height="36" rx="5" fill="#edf1f6" stroke="#8e9cad" stroke-width="1.4"/>
+      <text x="720" y="337" class="cell">Used</text>
+      <path d="M774 336H814" class="flow"/>
+      <text x="794" y="309" class="small" text-anchor="middle">unmap</text>
+      <rect x="814" y="318" width="108" height="36" rx="5" class="dirty"/>
+      <text x="868" y="337" class="cell">Dirty</text>
+      <path d="M868 354V387H572V354" class="flow"/>
+      <rect x="695" y="376" width="50" height="22" fill="#fff"/>
+      <text x="720" y="392" class="small" text-anchor="middle">scrub</text>
+    </g>
+  </g>
+
+  <g id="manager-wrapper">
+    <path d="M520 436V490" class="flow"/>
+    <text x="538" y="468" class="label">map / unmap / scrub</text>
+  </g>
+  <g id="wrapper">
+    <rect x="220" y="490" width="600" height="76" rx="10" fill="#fff8ed" stroke="#cca367" stroke-width="1.5"/>
+    <text x="520" y="522" class="heading" text-anchor="middle">CUDA VMM Wrapper</text>
+    <text x="520" y="547" class="label" text-anchor="middle">Trusted <tspan font-family="ui-monospace, monospace">unsafe</tspan> driver boundary</text>
+  </g>
+  <g id="wrapper-gpu">
+    <path d="M520 566V620" class="flow"/>
+    <text x="538" y="599" class="label">CUDA driver calls</text>
+  </g>
+
+  <g id="gpu">
+    <rect x="64" y="620" width="912" height="300" rx="12" fill="#fbfcfe" stroke="#c5cdd8" stroke-width="1.4"/>
+    <text x="88" y="653" class="heading">NVIDIA GPU</text>
+    <text x="88" y="719" class="label">Virtual address</text>
+    <text x="88" y="739" class="label">space</text>
+    <text x="232" y="689" font-size="16" font-weight="650" fill="#6356ac">Request A</text>
+    <text x="676" y="689" font-size="16" font-weight="650" fill="#b76728">Request B</text>
+    <g id="virtual-slots">
+      <rect x="232" y="704" width="74" height="42" class="a"/>
+      <rect x="306" y="704" width="74" height="42" class="a"/>
+      <rect x="380" y="704" width="74" height="42" class="a"/>
+      <rect x="454" y="704" width="74" height="42" class="empty"/>
+      <rect x="676" y="704" width="74" height="42" class="b"/>
+      <rect x="750" y="704" width="74" height="42" class="b"/>
+      <rect x="824" y="704" width="74" height="42" class="empty"/>
+      <text x="269" y="726" class="slot">a₀</text>
+      <text x="343" y="726" class="slot">a₁</text>
+      <text x="417" y="726" class="slot">a₂</text>
+      <text x="491" y="726" class="cell" style="font-size:12px">unmapped</text>
+      <text x="713" y="726" class="slot">b₀</text>
+      <text x="787" y="726" class="slot">b₁</text>
+      <text x="861" y="726" class="cell" style="font-size:12px">unmapped</text>
+    </g>
+    <rect x="218" y="770" width="694" height="26" rx="6" fill="#edf1f6"/>
+    <text x="88" y="789" font-size="16" font-weight="650">GPU MMU</text>
+    <g id="page-mappings" fill="none" stroke-width="1.7">
+      <path d="M269 746V849" stroke="#6356ac" marker-end="url(#arrow-a)"/>
+      <path d="M343 746 421 849" stroke="#6356ac" marker-end="url(#arrow-a)"/>
+      <path d="M417 746 497 849" stroke="#6356ac" marker-end="url(#arrow-a)"/>
+      <path d="M713 746 573 849" stroke="#b76728" marker-end="url(#arrow-b)"/>
+      <path d="M787 746 725 849" stroke="#b76728" marker-end="url(#arrow-b)"/>
+    </g>
+    <text x="88" y="871" class="label">Physical pages</text>
+    <text x="88" y="892" class="small">2 MiB each</text>
+    <g id="physical-pages">
+      <rect x="241" y="850" width="56" height="44" class="a"/>
+      <rect x="317" y="850" width="56" height="44" class="clean"/>
+      <rect x="393" y="850" width="56" height="44" class="a"/>
+      <rect x="469" y="850" width="56" height="44" class="a"/>
+      <rect x="545" y="850" width="56" height="44" class="b"/>
+      <rect x="621" y="850" width="56" height="44" class="dirty"/>
+      <rect x="697" y="850" width="56" height="44" class="b"/>
+      <text x="269" y="873" class="slot">A</text>
+      <text x="345" y="873" class="cell" style="font-size:12px">Clean</text>
+      <text x="421" y="873" class="slot">A</text>
+      <text x="497" y="873" class="slot">A</text>
+      <text x="573" y="873" class="slot">B</text>
+      <text x="649" y="873" class="cell" style="font-size:12px">Dirty</text>
+      <text x="725" y="873" class="slot">B</text>
+    </g>
+  </g>
 </svg>
