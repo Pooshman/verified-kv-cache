@@ -16,6 +16,17 @@
 \setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
 \captionsetup[figure]{justification=raggedright,singlelinecheck=false}
 \brokenpenalty=100
+\newlength{\titleblockshift}
+\setlength{\titleblockshift}{24pt}
+\makeatletter
+\AddToHook{cmd/@printtopmatter/before}{%
+  \setbox\mktitle@bx=\vbox{%
+    \kern-\titleblockshift
+    \unvbox\mktitle@bx
+    \kern\titleblockshift
+  }%
+}
+\makeatother
 \begin{document}
 \maketitle
 \pagestyle{plain}
