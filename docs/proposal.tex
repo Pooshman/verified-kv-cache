@@ -1,0 +1,95 @@
+\documentclass[sigconf,nonacm,10pt]{acmart}
+\settopmatter{printacmref=false, printccs=false, printfolios=true}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\title{A Verified KV-Cache Manager in Rust}
+\subtitle{CSE 291Y Project Proposal, Fall 2026}
+\author{Purush Ram}
+\affiliation{\institution{UC San Diego}\country{}}
+\author{Abdulaziz Aldhalaan}
+\affiliation{\institution{UC San Diego}\country{}}
+\date{October 17, 2026}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\captionsetup[figure]{justification=raggedright,singlelinecheck=false}
+\brokenpenalty=100
+\begin{document}
+\maketitle
+\pagestyle{plain}
+
+\section{Introduction}
+
+We propose building a KV cache manager in Rust modeled after vAttention~\cite{vattention}, a paper that came after PagedAttention~\cite{pagedattention}, and we'll seek to verify it with Flux~\cite{flux}.
+
+When an LLM serves many users at once, each user's conversation is a request. As the model generates text for a request, it keeps a key and value vector for every token thus far, the KV cache, in GPU memory. The KV cache manager decides where each request's KV data lives and frees it when the request ends.
+
+PagedAttention (vLLM) stores user conversations in fixed-size blocks, and keeps a software-abstracted table of which blocks each request owns. vAttention instead reserves one contiguous range of virtual addresses per request and maps physical GPU pages into it on demand, so the GPU's own memory hardware, the MMU, does the address translation. On NVIDIA GPUs, this mapping goes through CUDA's virtual memory driver API. We target NVIDIA hardware because that is what vAttention uses and is also what we have: an RTX 4060 laptop GPU on our test machine. (Note: UCSD-DSMLP provides cloud GPU reservations, which we'll be looking into for easier concurrent work envs).
+
+\input{fig-mapping}
+\section{Motivation}
+
+The KV cache manager is the memory manager of an LLM serving engine: it decides which GPU memory each request may read and write. If it gets that wrong, one user's conversation can leak into another's, and vLLM (the most widely used open-source LLM serving engine) mentioned a bug of this kind in 2026~\cite{cve}. Verification would let us prove that each request only touches its own memory.
+
+Recently, Vosti~\cite{vosti} verified a PagedAttention-style KV cache in Rust using Verus~\cite{verus}, and proved that its LLM serving engine (Vosti's own, written in Rust) gives the same output no matter how requests are batched, and its proof works on the software table that records which KV slots each request owns. However, its GPU memory comes from a trusted Python call, so the driver's mappings are never verified.
+
+As far as we could find, no vAttention implementation has been verified, and none exists in Rust. vAttention's design keeps the record of pages in the GPU driver's mappings, so the part that needs verifying is where the manager's records meet what the driver actually mapped. We would write the manager in Rust and prove two things (\mbox{Figure~\ref{fig:mapping}}): every pointer and length handed to an attention kernel (the GPU program that reads a request's keys and values to compute the next token) covers only that request's pages, and that each page was scrubbed since its last owner.
+
+The driver won't catch a manager that gets this wrong, however. We tested the CUDA driver's memory-mapping calls on the RTX 4060 and found three gaps in what they check:
+\begin{enumerate}
+\item A page that is unmapped and mapped again still holds the previous request's data.
+\item The driver lets one page be mapped into two address ranges at once.
+\item Access rights are set per GPU, not per request, so no hardware keeps one request's attention kernel out of another request's memory.
+\end{enumerate}
+
+\section{Using Flux}
+
+Flux is a refinement type checker for Rust. It lets us attach logical facts to ordinary Rust types, such as ``this index is less than the number of mapped pages'', and checks them at compile time.
+
+We need it because plain Rust covers only part of the problem. Rust's ownership rules can already stop a page from being mapped twice, since its handle can't be copied, and also from being reused before it's cleared, since a dirty page has a different type from a clean one. But GPU addresses are plain \texttt{u64} integers, so Rust can't check the arithmetic that decides where each request's data lives.
+
+With Flux we would prove that:
+\begin{itemize}
+\item page $i$ of a request sits at that request's base address $+\ i \times 2$\,MB;
+\item a kernel's length never runs past the pages mapped for it;
+\item two requests' address ranges never overlap;
+\item no page goes missing from the pool of free, in-use and waiting-to-be-cleared pages;
+\item no address arithmetic overflows.
+\end{itemize}
+
+The unsafe code stays in one place. The CUDA driver calls take raw pointers, so they live in a single wrapper of about 300 lines (our estimate). Flux would treat that wrapper as trusted, checking every call into the wrapper against the wrapper's stated contract but not the code inside it.
+
+\section{Who would care?}
+
+Several LLM serving engines are now written in Rust, including mistral.rs\footnote{\url{https://github.com/EricLBuehler/mistral.rs}} (about 7,700 GitHub stars) and candle-vllm, and none of them has a verified memory manager. If they adopted our implementation, the proof could rule out bugs like the vLLM one~\cite{cve}. It may also interest verification researchers, since as far as we know no proof yet covers both a KV manager's records and the GPU driver's mappings.
+
+\section{Verification}
+
+We would evaluate our final implementation using four forms of verification:
+\begin{enumerate}
+\item \textbf{Correctness.} The engine gives the same output before and after we swap in our KV cache manager.
+\item \textbf{The proof.} Flux accepts the manager.
+\item \textbf{Bug injection.} We plant realistic bugs and report which ones Rust's types catch, which ones Flux catches, and which ones neither catches.
+\item \textbf{Performance.} No slowdown against, say, mistral.rs's own PagedAttention.
+\end{enumerate}
+Given time, we could optimize for performance on top.
+
+\section{Risks}
+
+The risk will probably be marking too much Rust code as trusted, as that wouldn't be true verification. We should intermittently check whether that's happening. If too much does end up trusted, a potential reason is that Flux can't state what we need: it handles arithmetic facts well, but only limited statements about all pages at once. Verus is more complete (albeit added complexity), and so it can verify those statements at the cost of writing the manager in its own dialect of Rust. Failing that, we'd fall back on Rust's types plus a runtime check that compares the manager's records with the driver's.
+
+\section{Components}
+
+The major components are the unsafe code that talks to the driver, the KV manager, the adapter into the engine, the Flux proofs, the evaluation, and the write-up. We will discuss task allocations once we finalize our team.
+
+\begin{thebibliography}{6}
+\bibitem{pagedattention} Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu, Joseph~E. Gonzalez, Hao Zhang, and Ion Stoica. 2023. Efficient Memory Management for Large Language Model Serving with PagedAttention. In \emph{SOSP '23}. \url{https://arxiv.org/abs/2309.06180}
+\bibitem{vattention} Ramya Prabhu, Ajay Nayak, Jayashree Mohan, Ramachandran Ramjee, and Ashish Panwar. 2025. vAttention: Dynamic Memory Management for Serving LLMs without PagedAttention. In \emph{ASPLOS '25}. \url{https://arxiv.org/abs/2405.04437}
+\bibitem{vosti} Vosti. 2026. arXiv:2609.38981. \url{https://arxiv.org/abs/2609.38981}
+\bibitem{verus} Andrea Lattuada, Travis Hance, Chanhee Cho, Matthias Brun, Isitha Subasinghe, Yi Zhou, Jon Howell, Bryan Parno, and Chris Hawblitzel. 2023. Verus: Verifying Rust Programs using Linear Ghost Types. In \emph{OOPSLA '23}.
+\bibitem{flux} Nico Lehmann, Adam~T. Geller, Niki Vazou, and Ranjit Jhala. 2023. Flux: Liquid Types for Rust. In \emph{PLDI '23}. \url{https://arxiv.org/abs/2207.04034}
+\bibitem{cve} CVE-2026-53923: vLLM exposes uninitialized GPU memory in multi-tenant serving. 2026. \url{https://advisories.gitlab.com/pypi/vllm/CVE-2026-53923/}
+\end{thebibliography}
+\end{document}
