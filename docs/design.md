@@ -1,68 +1,44 @@
-# Technical Design: Verified KV-Cache Manager
+# KV-cache design
 
-See the [submitted proposal](proposal.pdf) for motivation and related work ([PagedAttention](https://arxiv.org/abs/2309.06180), [vAttention](https://arxiv.org/abs/2405.04437), [Vosti](https://arxiv.org/html/2609.38981v1), and [Flux](https://arxiv.org/abs/2207.04034)).
+This is the target design. Only the [`Lengths` model](../src/lib.rs), [driver probe](../examples/driver_probe.rs), and [Candle baseline](../experiments/candle-qwen/README.md) exist today. The [proposal](proposal.pdf) covers motivation and related work; the [architecture diagram](assets/architecture.svg) shows the components and page flow.
 
-## 1. Memory Model & Invariants
+## Memory and verification
 
-Each active LLM generation request reserves a contiguous virtual address range `[base, base + reserved)` via `cuMemAddressReserve` without allocating physical VRAM up front. As the sequence grows, physical GPU pages (`2 MiB` granularity on RTX 4060 / A5000 / A30) are allocated (`cuMemCreate`), mapped contiguously (`cuMemMap`), granted read-write access (`cuMemSetAccess`), and scrubbed (`cuMemMemsetD8_v2`) before use.
+Each request reserves `[base, base + reserved)` through CUDA Virtual Memory Management (VMM). Physical pages back a growing prefix of that range. The checked-in [probe result](../experiments/candle-qwen/results/2026-11-01/probe.txt) reports 2 MiB pages; query the device's granularity before reserving memory.
 
-Each `Request` tracks three byte offsets refined in Flux (`valid <= prepared <= reserved`):
+`Lengths` tracks byte offsets with `valid <= prepared <= reserved`:
 
-| Field | Meaning |
+| Offset | Prefix |
 |---|---|
-| `reserved` | Total virtual address range (`bytes`) reserved for the request. |
-| `prepared` | Contiguous bytes `[0, prepared)` backed by mapped, scrubbed physical pages. |
-| `valid` | Contiguous bytes `[0, valid)` containing written KV data ready for attention reads. |
+| `valid` | Written KV data ready for attention reads |
+| `prepared` | Mapped, scrubbed bytes ready for writes |
+| `reserved` | Entire virtual reservation, including unmapped space |
 
-### Division of Verification Between Rust and Flux
+Rust ownership will track page identity. Private `PhysicalPage<Dirty>` and `PhysicalPage<Clean>` handles implement neither `Copy` nor `Clone`. Scrubbing consumes a dirty handle and returns a clean one; mapping consumes the clean handle. Unmapping returns it as dirty.
 
-1. **Rust Ownership & Typestate (Resource Identity):**
-   - `PhysicalPage<Dirty>` and `PhysicalPage<Clean>` wrap `CUmemGenericAllocationHandle` privately and implement neither `Copy` nor `Clone`.
-   - `scrub_page(dirty: PhysicalPage<Dirty>) -> Result<PhysicalPage<Clean>, Error>` zeroes the page before returning a `Clean` handle.
-   - `map_next_page` consumes a `PhysicalPage<Clean>`, preventing double-mapping across requests and preventing uninitialized page reuse.
-2. **Flux Refinement Types (Address & Bounds Arithmetic):**
-   - `Lengths[@v, @p, @r]` maintains `v <= p <= r` ([src/lib.rs](../src/lib.rs)).
-   - `grow_one` maps the next page at exact virtual address `base + prepared` when `prepared + page_size <= reserved`, advancing `prepared` to `prepared + page_size`.
-   - Writer slices are bounded by `prepared`; reader slices handed to kernels are bounded by `valid`.
+Flux will check that growth maps at `base + prepared`, fits within `reserved`, and does not overflow. Writer views must end within `prepared`; reader views must end within `valid`. The current `Lengths` model checks prefix updates, not CUDA mappings or resource ownership.
 
-## 2. Core Rust Interface
+## Planned interface and trust boundary
 
-```rust
-pub struct Cache {
-    context: std::rc::Rc<ContextOwner>,
-    pool: PagePool,
-    quarantine: Quarantine,
-}
+| Operation | Effect |
+|---|---|
+| `Cache::reserve(bytes)` | Create a request with a virtual reservation and empty mapped prefix |
+| `Cache::grow_one(&mut request)` | Map one clean page and advance `prepared` |
+| `Cache::retire(request)` | Synchronize, unmap, and return pages to the dirty pool |
 
-pub struct Request {
-    context: std::rc::Rc<ContextOwner>,
-    reservation: Reservation,
-    backing: MappedPrefix,
-    lengths: Lengths,
-}
+`Cache` owns the page pool and failure quarantine. Each `Request` owns its reservation, mapped prefix, and `Lengths`; both retain the CUDA context through `Rc<ContextOwner>`.
 
-impl Cache {
-    pub fn reserve(&mut self, bytes: usize) -> Result<Request, Error>;
-    pub fn grow_one(&mut self, request: &mut Request) -> Result<(), Error>;
-    pub fn retire(&mut self, request: Request) -> Result<(), RetireError>;
-}
-```
+The trusted wrapper contains the unsafe CUDA calls for reservation, allocation, mapping, access, zeroing, synchronization, and unmapping. Flux checks callers against its contracts; it does not verify the driver or the wrapper's implementation. Under the initial single-stream design, operations synchronize before advancing `prepared` or `valid`, or retiring pages. An uncertain CUDA result quarantines the affected pages and ranges instead of recycling them.
 
-- **Single-stream synchronization:** Operations synchronize the stream before advancing `prepared` or `valid`, and before unmapping pages in `retire`.
-- **Failure quarantine:** If a CUDA call fails mid-operation or during `retire`, any page or virtual range whose completion state is uncertain is moved into `Quarantine` rather than returned to `PagePool`.
+## First GPU test
 
-## 3. Target GPU Verification Test (Request A / B / C Reuse)
+1. Give A page P0 and B page P1; write distinct patterns.
+2. Grow A with a scrubbed P2 at `base_A + page_size`. Write it; check that P0 and P1 are unchanged.
+3. Retire A, returning P0 and P2 to the dirty pool.
+4. Give C the reused P0. A trusted inspection read must find zeros before C writes, and B's P1 must remain unchanged.
 
-1. Allocate physical page `P0` for Request `A` and `P1` for Request `B`; write distinct patterns to each.
-2. Grow Request `A` by mapping `P2` at `base_A + page_size`, scrub it, write new data, and verify `A`'s first page and `B`'s page are unchanged.
-3. Retire `A` (unmapping `P0` and `P2` and returning them to the dirty pool).
-4. Reserve Request `C` and call `grow_one`, which reuses `P0` only after scrubbing it to zero.
-5. Verify via a trusted inspection read that `C`'s prepared page is all zeros before `C` writes, and that `B`'s data in `P1` remains untouched.
+## Candle adapter
 
-## 4. Candle `Qwen2.5-0.5B` Adapter Notes
+The baseline uses Candle 0.11.1 and `Qwen2.5-0.5B-Instruct` in BF16. Each attention layer holds K and V tensors shaped `[batch, kv_heads, seq_len, head_dim]`. With 24 layers, 2 KV heads, and head dimension 64, each token adds 256 bytes per buffer, or 12,288 bytes across all 48 buffers.
 
-In [Candle 0.11.1 (`59f8e90`)](../experiments/candle-qwen/README.md):
-- Each `Qwen2` attention layer (`candle-transformers/src/models/qwen2.rs`) holds an optional `(K, V)` tensor pair of shape `[batch, kv_heads, seq_len, head_dim]`.
-- For `Qwen2.5-0.5B-Instruct` (`24` layers, `2` KV heads, `head_dim = 64`, `BF16`), each token adds `256` bytes per buffer (`12,288` bytes across all 48 K/V buffers).
-- Stock Candle appends tokens by calling `Tensor::cat` along dimension 2, allocating a new buffer and copying old KV states every step.
-- Our adapter replaces that reallocation with a VMM-backed buffer whose device pointer remains stable as pages are mapped on demand, wrapped in a non-freeing view so `cudarc`'s standard `cuMemFree` destructor is not invoked on VMM ranges.
+Stock Qwen2 appends with `Tensor::cat` along dimension 2, copying prior KV data each step. The adapter will write into VMM buffers with stable device pointers and hand attention kernels checked views. Those views must not invoke `cudarc`'s ordinary `cuMemFree` destructor on VMM reservations.

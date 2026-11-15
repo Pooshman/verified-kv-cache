@@ -1,33 +1,21 @@
-# Verified KV-Cache (`verified-kv-cache`)
+# Verified KV-Cache
 
 CSE 291Y (Fall 2026) research project by Purush Ram and Abdulaziz Al-Shahrani.
-[Project Proposal (PDF)](docs/proposal.pdf) · [Technical Design](docs/design.md) · [Candle Qwen Baseline](experiments/candle-qwen/README.md)
 
-We are building a GPU KV-cache memory manager in Rust modeled after [vAttention](https://arxiv.org/abs/2405.04437) and verifying its memory-isolation and address-mapping invariants with [Flux](https://github.com/flux-rs/flux).
+A GPU KV-cache manager in Rust, modeled after [vAttention](https://arxiv.org/abs/2405.04437). Each request gets a contiguous virtual buffer; CUDA maps physical GPU pages as it grows. Rust ownership will control page reuse, and [Flux](https://github.com/flux-rs/flux) will check address and length arithmetic.
 
-Instead of maintaining a software block table like PagedAttention, vAttention reserves a contiguous virtual address range per LLM request and maps physical GPU pages on demand through the CUDA Virtual Memory Management (VMM) driver API (`cuMemAddressReserve`, `cuMemCreate`, `cuMemMap`, `cuMemSetAccess`, `cuMemUnmap`). Because the CUDA driver accepts raw `u64` offsets, allows duplicate physical-page mappings, and leaves previous tenants' data in unmapped pages ([CVE-2026-53923](https://advisories.gitlab.com/pypi/vllm/CVE-2026-53923/)), our system splits verification across:
+![Target architecture: Candle Qwen, a Rust and Flux KV manager, a CUDA VMM wrapper, and GPU virtual slots mapped to physical pages with a scrub-before-reuse cycle.](docs/assets/architecture.svg)
 
-1. **Rust Ownership & Typestate:** Non-copyable page handles (`PhysicalPage<Dirty>` $\to$ `PhysicalPage<Clean>`) prevent double-mapping and force scrubbing before reuse.
-2. **Flux Refinement Types:** Refined lengths and offsets (`Lengths[@valid, @prepared, @reserved]`) prove at compile time that each newly mapped page sits at `base + prepared`, fits within `reserved`, and bounds all reader/writer slices.
+The diagram shows the target system. Today the repo contains the [Flux-refined length model](src/lib.rs), [CUDA VMM probe](examples/driver_probe.rs), and [Candle Qwen baseline](experiments/candle-qwen/README.md). The manager, trusted wrapper, and engine adapter are still to be built.
 
-![Verified KV-Cache Architecture](docs/assets/architecture.svg)
-
-## Repository Layout
-
-| Path | Contents |
-|---|---|
-| `src/lib.rs` | Core Flux-refined byte-offset and capacity invariants (`Lengths[@v, @p, @r]`) |
-| `examples/driver_probe.rs` | Standalone CUDA VMM capability and `2 MiB` page-granularity probe |
-| `tests/flux/fail/invalid_length.rs` | Negative control rejected by Flux (`E0999`) |
-| `experiments/candle-qwen/` | Reproducible Candle 0.11.1 `Qwen2.5-0.5B-Instruct` CUDA baseline |
-| `docs/design.md` | Memory model, Rust/Flux contracts, and Candle adapter design |
-| `docs/proposal.pdf` | Submitted project proposal |
+[Proposal (PDF)](docs/proposal.pdf) · [Technical design](docs/design.md)
 
 ## Checks
 
 | Check | Command |
 |---|---|
-| Rust (`rustfmt`, `cargo check`, `clippy`) | `bash scripts/check-host.sh` |
-| Flux proofs (Linux x86_64) | `bash scripts/setup-flux.sh && bash scripts/check-flux.sh` |
-| CUDA VMM capability probe (NVIDIA Linux) | `bash scripts/check-gpu.sh` |
-| UCSD DSMLP GPU pod helper | `python3 scripts/dsmlp.py status` (`connect`, `start`, `sync`, `check all`, `stop`) |
+| Rust formatting, compilation, Clippy | `bash scripts/check-host.sh` |
+| Flux proofs, including a rejected negative control (Linux x86_64) | `bash scripts/setup-flux.sh && bash scripts/check-flux.sh` |
+| CUDA VMM probe (NVIDIA Linux) | `bash scripts/check-gpu.sh` |
+
+For UCSD DSMLP, use `python3 scripts/dsmlp.py status`. The helper also supports `connect`, `start`, `sync`, `check all`, and `stop`; see the [baseline instructions](experiments/candle-qwen/README.md) for a full run.
