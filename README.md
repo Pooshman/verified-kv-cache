@@ -2,20 +2,24 @@
 
 CSE 291Y (Fall 2026) research project by Purush Ram and Abdulaziz Al-Shahrani.
 
-A GPU KV-cache manager in Rust, modeled after [vAttention](https://arxiv.org/abs/2405.04437). Each request gets a contiguous virtual buffer; CUDA maps physical GPU pages as it grows. Rust ownership will control page reuse, and [Flux](https://github.com/flux-rs/flux) will check address and length arithmetic.
+A Rust GPU KV-cache manager using CUDA virtual memory, with Rust ownership and Flux refinement types for memory isolation. The manager and engine integration are still planned.
 
-![Target architecture: Candle Qwen, a Rust and Flux KV manager, a CUDA VMM wrapper, and GPU virtual slots mapped to physical pages with a scrub-before-reuse cycle.](docs/assets/architecture.svg)
+![Target KV-cache architecture](docs/architecture.svg)
 
-The diagram shows the target system. Today the repo contains the [Flux-refined length model](src/lib.rs), [CUDA VMM probe](examples/driver_probe.rs), and [Candle Qwen baseline](experiments/candle-qwen/README.md). The manager, trusted wrapper, and engine adapter are still to be built.
+[Project proposal (PDF)](docs/proposal.pdf)
 
-[Proposal (PDF)](docs/proposal.pdf) · [Technical design](docs/design.md)
+- [`src/lib.rs`](src/lib.rs): the Flux-annotated `Lengths` model for valid, prepared, and reserved bytes.
+- [`src/vmm.rs`](src/vmm.rs): a CUDA VMM capability probe, run as a GPU-only unit test.
 
-## Checks
+```sh
+cargo fmt --check
+cargo check
+cargo test
+cargo clippy -- -D warnings
+```
 
-| Check | Command |
-|---|---|
-| Rust formatting, compilation, Clippy | `bash scripts/check-host.sh` |
-| Flux proofs, including a rejected negative control (Linux x86_64) | `bash scripts/setup-flux.sh && bash scripts/check-flux.sh` |
-| CUDA VMM probe (NVIDIA Linux) | `bash scripts/check-gpu.sh` |
+On an NVIDIA GPU with a CUDA driver, run the probe with:
 
-For UCSD DSMLP, use `python3 scripts/dsmlp.py status`. The helper also supports `connect`, `start`, `sync`, `check all`, and `stop`; see the [baseline instructions](experiments/candle-qwen/README.md) for a full run.
+```sh
+cargo test --features cuda vmm::driver_supports_vmm -- --ignored --nocapture
+```

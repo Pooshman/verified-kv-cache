@@ -9,8 +9,9 @@ fn check(result: sys::CUresult) -> Result<(), String> {
     }
 }
 
-fn main() -> Result<(), String> {
-    // SAFETY: CUDA initializes its driver; all subsequent outputs point to live local values.
+#[test]
+#[ignore = "requires an NVIDIA GPU and CUDA driver"]
+fn driver_supports_vmm() -> Result<(), String> {
     unsafe {
         check(sys::cuInit(0))?;
         let mut device = 0;

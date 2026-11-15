@@ -1,6 +1,9 @@
 #![allow(unexpected_cfgs)]
 #![cfg_attr(flux, feature(step_trait))]
 
+#[cfg(all(test, feature = "cuda"))]
+mod vmm;
+
 /// Tracks the byte offsets of a request's virtual KV-cache reservation:
 /// `valid <= prepared <= reserved`.
 #[cfg_attr(flux, flux::refined_by(v: int, p: int, r: int))]

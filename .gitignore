@@ -1,6 +1,2 @@
 /target/
-/.tools/
-*.rmeta
-*.rlib
-*.fluxmeta
 .DS_Store
