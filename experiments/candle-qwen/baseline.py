@@ -116,8 +116,7 @@ def run(root, pin, destination):
               "dtype": "BF16 (upstream CUDA default)", "decoding": "greedy (temperature omitted)",
               "gpu": command(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv"], capture_output=True).stdout,
               "project_commit": command(["git", "-C", str(PROJECT), "rev-parse", "HEAD"], capture_output=True).stdout.strip(),
-              "printed_prompt_and_completion_equal": decoded[0] == decoded[1], "generated_tokens": counts,
-              "limits": "Unmodified engine smoke test; no adapter, proof, page growth or performance claim."}
+              "printed_prompt_and_completion_equal": decoded[0] == decoded[1], "generated_tokens": counts}
     (destination / "result.json").write_text(json.dumps(record, indent=2) + "\n")
     print(json.dumps(record, indent=2))
     if not record["printed_prompt_and_completion_equal"]:

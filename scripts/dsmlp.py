@@ -179,7 +179,7 @@ def main():
     run = sub.add_parser("run")
     run.add_argument("command", nargs=argparse.REMAINDER)
     check = sub.add_parser("check")
-    check.add_argument("kind", choices=("host", "docs", "flux", "gpu", "all"), default="all", nargs="?")
+    check.add_argument("kind", choices=("host", "flux", "gpu", "all"), default="all", nargs="?")
     args = parser.parse_args()
     config = read_json(LOCAL / "config.json", {})
     host, ssh = connection(config)

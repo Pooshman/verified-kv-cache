@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="560" viewBox="0 0 980 560" role="img" aria-labelledby="title desc">
+  <title id="title">Verified KV-Cache Architecture</title>
+  <desc id="desc">Four-layer architecture: (1) LLM Engine Adapter (Candle Qwen2), (2) Safe KV-Cache Manager in Rust verified with Flux refinements and linear page typestate, (3) Trusted CUDA VMM Wrapper, and (4) NVIDIA GPU MMU mapping contiguous virtual ranges to physical 2 MiB VRAM pages.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <rect width="980" height="560" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <g font-family="system-ui, -apple-system, sans-serif" fill="#0f172a">
+    <!-- Header -->
+    <text x="32" y="38" font-size="20" font-weight="700">Verified KV-Cache System Architecture</text>
+    <text x="32" y="60" font-size="13.5" fill="#475569">Contiguous virtual KV-cache buffers backed by CUDA Virtual Memory Management (VMM), verified with Rust ownership and Flux refinement types</text>
+
+    <!-- Layer 1: LLM Serving Engine / Adapter -->
+    <rect x="32" y="80" width="916" height="76" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="32" y="80" width="8" height="76" rx="4" fill="#64748b"/>
+    <text x="56" y="106" font-size="15" font-weight="700">1. LLM Serving Engine &amp; Adapter</text>
+    <text x="305" y="106" font-size="12.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#475569">(experiments/candle-qwen · src/adapter.rs)</text>
+    <text x="56" y="128" font-size="13" fill="#334155">• Replaces per-token Tensor::cat reallocation in Qwen2 attention with in-place writes into a VMM-backed Request</text>
+    <text x="56" y="146" font-size="13" fill="#334155">• Borrows checked device views (base_ptr, valid_bytes) for attention kernels; triggers grow_one() at 2 MiB page boundaries</text>
+
+    <!-- Arrow 1 -> 2 -->
+    <line x1="490" y1="156" x2="490" y2="180" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow)"/>
+    <text x="504" y="172" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#475569">reserve() · grow_one() · write_kv() · retire()</text>
+
+    <!-- Layer 2: Safe KV-Cache Manager (Verified Core) -->
+    <rect x="32" y="184" width="916" height="156" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="32" y="184" width="8" height="156" rx="4" fill="#2563eb"/>
+    <text x="56" y="210" font-size="15" font-weight="700" fill="#1e3a8a">2. Safe KV-Cache Manager — Verified Core</text>
+    <text x="375" y="210" font-size="12.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#1d4ed8">(src/lib.rs · src/manager.rs — 100% Safe Rust + Flux)</text>
+
+    <!-- Left Box inside Layer 2: Rust Ownership & Typestate -->
+    <rect x="56" y="224" width="428" height="100" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.25"/>
+    <text x="72" y="246" font-size="13.5" font-weight="700" fill="#1e3a8a">Rust Ownership &amp; Typestate (Resource Identity)</text>
+    <text x="72" y="267" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#0f172a">PhysicalPage&lt;Dirty&gt; ──scrub()──► PhysicalPage&lt;Clean&gt;</text>
+    <text x="72" y="288" font-size="12.5" fill="#334155">• Non-Copy, non-Clone page handles prevent double-mapping</text>
+    <text x="72" y="306" font-size="12.5" fill="#334155">• Unmapped pages return as Dirty; cannot remap before scrubbing</text>
+
+    <!-- Right Box inside Layer 2: Flux Refinement Types -->
+    <rect x="504" y="224" width="428" height="100" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.25"/>
+    <text x="520" y="246" font-size="13.5" font-weight="700" fill="#1e3a8a">Flux Refinement Types (Address &amp; Bounds Math)</text>
+    <text x="520" y="267" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#0f172a">Request[@base, @valid, @prepared, @reserved]</text>
+    <text x="520" y="288" font-size="12.5" fill="#334155">• Invariant: 0 &lt;= valid &lt;= prepared &lt;= reserved (no overflow)</text>
+    <text x="520" y="306" font-size="12.5" fill="#334155">• Next page maps at exact VA base + prepared; reads &lt;= valid</text>
+
+    <!-- Arrow 2 -> 3 -->
+    <line x1="490" y1="340" x2="490" y2="364" stroke="#2563eb" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+    <text x="504" y="356" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#1d4ed8">#[flux::sig(...)] contracts on every driver call</text>
+
+    <!-- Layer 3: Trusted CUDA VMM Wrapper -->
+    <rect x="32" y="368" width="916" height="68" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+    <rect x="32" y="368" width="8" height="68" rx="4" fill="#d97706"/>
+    <text x="56" y="393" font-size="15" font-weight="700" fill="#92400e">3. Trusted CUDA VMM Wrapper (TCB)</text>
+    <text x="335" y="393" font-size="12.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#b45309">(src/mmu.rs · #[flux::trusted] unsafe boundary)</text>
+    <text x="56" y="416" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#78350f">cuMemAddressReserve · cuMemCreate · cuMemMap · cuMemSetAccess · cuMemMemsetD8_v2 · cuMemUnmap · cuStreamSynchronize</text>
+
+    <!-- Arrow 3 -> 4 -->
+    <line x1="490" y1="436" x2="490" y2="460" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow)"/>
+    <text x="504" y="452" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#475569">CUDA Driver API (cudarc::driver::sys)</text>
+
+    <!-- Layer 4: NVIDIA GPU Hardware MMU & Physical VRAM -->
+    <rect x="32" y="464" width="916" height="76" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+    <rect x="32" y="464" width="8" height="76" rx="4" fill="#0f172a"/>
+    <text x="56" y="490" font-size="15" font-weight="700" fill="#0f172a">4. NVIDIA GPU Hardware MMU &amp; Physical VRAM Pages (2 MiB Granularity)</text>
+
+    <!-- Virtual to Physical mini-boxes inside Layer 4 -->
+    <rect x="56" y="502" width="242" height="26" rx="4" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="68" y="519" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#1e3a8a">Req A VA: [a0 | a1 | unmapped]</text>
+
+    <rect x="310" y="502" width="202" height="26" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+    <text x="322" y="519" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#7c2d12">Req B VA: [b0 | unmapped]</text>
+
+    <text x="526" y="519" font-size="12.5" font-weight="700" fill="#475569">──MMU──►</text>
+
+    <rect x="610" y="502" width="320" height="26" rx="4" fill="#ffffff" stroke="#475569"/>
+    <text x="622" y="519" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#0f172a">VRAM: [P0: A] [P1: B] [P2: A] [P3: Free]</text>
+  </g>
+</svg>

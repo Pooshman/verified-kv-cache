@@ -21,7 +21,7 @@ Each `Request` tracks three byte offsets refined in Flux (`valid <= prepared <= 
    - `scrub_page(dirty: PhysicalPage<Dirty>) -> Result<PhysicalPage<Clean>, Error>` zeroes the page before returning a `Clean` handle.
    - `map_next_page` consumes a `PhysicalPage<Clean>`, preventing double-mapping across requests and preventing uninitialized page reuse.
 2. **Flux Refinement Types (Address & Bounds Arithmetic):**
-   - `Lengths[@v, @p, @r]` maintains `v <= p <= r` ([tests/flux/pass/lengths.rs](../tests/flux/pass/lengths.rs)).
+   - `Lengths[@v, @p, @r]` maintains `v <= p <= r` ([src/lib.rs](../src/lib.rs)).
    - `grow_one` maps the next page at exact virtual address `base + prepared` when `prepared + page_size <= reserved`, advancing `prepared` to `prepared + page_size`.
    - Writer slices are bounded by `prepared`; reader slices handed to kernels are bounded by `valid`.
 
@@ -52,8 +52,6 @@ impl Cache {
 - **Failure quarantine:** If a CUDA call fails mid-operation or during `retire`, any page or virtual range whose completion state is uncertain is moved into `Quarantine` rather than returned to `PagePool`.
 
 ## 3. Target GPU Verification Test (Request A / B / C Reuse)
-
-![A and B use separate physical pages. A adds a page as it grows. After A finishes, C gets page 0 after clearing; B keeps page 1 throughout.](assets/memory-reuse.svg)
 
 1. Allocate physical page `P0` for Request `A` and `P1` for Request `B`; write distinct patterns to each.
 2. Grow Request `A` by mapping `P2` at `base_A + page_size`, scrub it, write new data, and verify `A`'s first page and `B`'s page are unchanged.

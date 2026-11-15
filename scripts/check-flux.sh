@@ -3,7 +3,7 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$kv_repo_root"
 mkdir -p .tools/proof-results
-flux --crate-type=lib tests/flux/pass/lengths.rs --out-dir .tools/proof-results
+flux --crate-type=lib --cfg=flux src/lib.rs --out-dir .tools/proof-results
 set +e
 flux --crate-type=lib tests/flux/fail/invalid_length.rs --out-dir .tools/proof-results > .tools/proof-results/negative.txt 2>&1
 status=$?
@@ -17,4 +17,4 @@ if ! grep -Fq 'error[E0999]: refinement type error' .tools/proof-results/negativ
     cat .tools/proof-results/negative.txt >&2
     exit 1
 fi
-printf '%s\n' 'PASS: length example accepted; deliberately invalid contract rejected by Flux.'
+printf '%s\n' 'PASS: src/lib.rs accepted; deliberately invalid contract rejected by Flux.'
