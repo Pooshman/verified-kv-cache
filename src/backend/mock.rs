@@ -1,5 +1,6 @@
 use super::{BackendError, PageBackend};
 use crate::backend::BackendError::{IdExhausted, ReservationFailed};
+use crate::util::id::next_id;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -42,6 +43,8 @@ pub enum MockOperation {
     Map,
     SetAccess,
     Clear,
+    Write,
+    Read,
     Wait,
     Unmap,
     Release,
@@ -94,9 +97,7 @@ impl MockBackend {
         }
     }
     fn generate_id(&mut self) -> Result<u64, BackendError> {
-        let id = self.next_id;
-        self.next_id = id.checked_add(1).ok_or(IdExhausted)?;
-        Ok(id)
+        next_id(&mut self.next_id).ok_or(IdExhausted)
     }
 
     pub fn inject_failure(&mut self, operation: MockOperation) {
@@ -112,17 +113,47 @@ impl MockBackend {
         }
         false
     }
+
+    fn is_range_accessible(
+        &self,
+        reservation: &MockReservation,
+        offset: usize,
+        length: usize,
+    ) -> bool {
+        if reservation.backend_id != self.backend_id
+            || self.active_reservations.get(&reservation.id) != Some(&reservation.bytes)
+        {
+            return false;
+        }
+        let Some(end) = offset.checked_add(length) else {
+            return false;
+        };
+        if end > reservation.bytes {
+            return false;
+        }
+        for position in offset..end {
+            let page_offset = position - position % self.page_bytes;
+            let Some(state) = self.active_mappings.get(&(reservation.id, page_offset)) else {
+                return false;
+            };
+            if !state.access_granted || state.clear_pending {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 impl PageBackend for MockBackend {
     type Reservation = MockReservation;
     type Page = MockPage;
     type Mapping = MockMapping;
+    type Address = ();
 
     fn page_bytes(&self) -> usize {
         self.page_bytes
     }
-
+    
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError> {
         if self.should_fail(MockOperation::Reserve) {
             return Err(ReservationFailed);
@@ -166,7 +197,7 @@ impl PageBackend for MockBackend {
             || reservation.backend_id != self.backend_id
             || page.backend_id != self.backend_id
             || !self.active_pages.contains(&page.id)
-            || offset % self.page_bytes() != 0
+            || !offset.is_multiple_of(self.page_bytes())
         {
             return Err((page, BackendError::MappingFailed));
         }
@@ -260,6 +291,58 @@ impl PageBackend for MockBackend {
         Ok(())
     }
 
+    fn write_bytes(
+        &mut self,
+        reservation: &Self::Reservation,
+        offset: usize,
+        data: &[u8],
+    ) -> Result<(), BackendError> {
+        if self.should_fail(MockOperation::Write)
+            || !self.is_range_accessible(reservation, offset, data.len())
+        {
+            return Err(BackendError::WriteFailed);
+        }
+        for (index, &byte) in data.iter().enumerate() {
+            let position = offset + index;
+            let page_offset = position - position % self.page_bytes;
+            let Some(state) = self.active_mappings.get(&(reservation.id, page_offset)) else {
+                return Err(BackendError::WriteFailed);
+            };
+            let mut page = state
+                .data
+                .try_borrow_mut()
+                .map_err(|_| BackendError::WriteFailed)?;
+            page[position - page_offset] = byte;
+        }
+        Ok(())
+    }
+
+    fn read_bytes(
+        &mut self,
+        reservation: &Self::Reservation,
+        offset: usize,
+        length: usize,
+    ) -> Result<Vec<u8>, BackendError> {
+        if self.should_fail(MockOperation::Read)
+            || !self.is_range_accessible(reservation, offset, length)
+        {
+            return Err(BackendError::ReadFailed);
+        }
+        let mut bytes = Vec::new();
+        for position in offset..offset + length {
+            let page_offset = position - position % self.page_bytes;
+            let Some(state) = self.active_mappings.get(&(reservation.id, page_offset)) else {
+                return Err(BackendError::ReadFailed);
+            };
+            let page = state
+                .data
+                .try_borrow()
+                .map_err(|_| BackendError::ReadFailed)?;
+            bytes.push(page[position - page_offset]);
+        }
+        Ok(bytes)
+    }
+
     fn wait(&mut self) -> Result<(), BackendError> {
         if self.should_fail(MockOperation::Wait) {
             return Err(BackendError::SynchronizationFailed);
@@ -300,7 +383,7 @@ impl PageBackend for MockBackend {
             return Err((reservation, BackendError::ReservationFreeFailed));
         }
 
-        for (&(reservation_id, _), _) in &self.active_mappings {
+        for &(reservation_id, _) in self.active_mappings.keys() {
             if reservation_id == reservation.id {
                 return Err((reservation, BackendError::ReservationFreeFailed));
             }
@@ -930,5 +1013,133 @@ mod tests {
 
         backend.release(page).unwrap();
         backend.free(reservation).unwrap();
+    }
+
+    #[test]
+    fn write_bytes_should_write_across_page_boundaries() {
+        let mut backend = MockBackend::new(4);
+
+        let reservation = backend.reserve(8).unwrap();
+
+        let page_a = backend.create_page().unwrap();
+        let page_b = backend.create_page().unwrap();
+
+        let mapping_a = backend.map(&reservation, 0, page_a).unwrap();
+        let mapping_b = backend.map(&reservation, 4, page_b).unwrap();
+
+        backend.set_access(&mapping_a).unwrap();
+        backend.set_access(&mapping_b).unwrap();
+
+        backend.clear(&mapping_a).unwrap();
+        backend.clear(&mapping_b).unwrap();
+        backend.wait().unwrap();
+
+        backend
+            .write_bytes(&reservation, 2, &[10, 20, 30, 40])
+            .unwrap();
+
+        assert_eq!(mapping_a.page.data.borrow().as_slice(), &[0, 0, 10, 20]);
+
+        assert_eq!(mapping_b.page.data.borrow().as_slice(), &[30, 40, 0, 0]);
+    }
+
+    #[test]
+    fn read_bytes_should_return_written_data() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(8).unwrap();
+        let page = backend.create_page().unwrap();
+        let page2 = backend.create_page().unwrap();
+        let mapping = backend.map(&reservation, 0, page).unwrap();
+        let mapping2 = backend.map(&reservation, 4, page2).unwrap();
+        backend.set_access(&mapping).unwrap();
+        backend.set_access(&mapping2).unwrap();
+
+        backend
+            .write_bytes(&reservation, 2, &[10, 20, 30, 40])
+            .unwrap();
+
+        assert_eq!(
+            backend.read_bytes(&reservation, 0, 8).unwrap(),
+            vec![0, 0, 10, 20, 30, 40, 0, 0]
+        );
+    }
+
+    #[test]
+    fn write_bytes_should_reject_exceeding_reservation() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(4).unwrap();
+        let page = backend.create_page().unwrap();
+        let mapping = backend.map(&reservation, 0, page).unwrap();
+        backend.set_access(&mapping).unwrap();
+
+        assert_eq!(
+            backend
+                .write_bytes(&reservation, 2, &[1, 2, 3])
+                .unwrap_err(),
+            BackendError::WriteFailed
+        );
+        assert_eq!(mapping.page.data.borrow().as_slice(), &[0; 4]);
+    }
+
+    #[test]
+    fn read_bytes_should_reject_exceeding_reservation() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(4).unwrap();
+        let page = backend.create_page().unwrap();
+        let mapping = backend.map(&reservation, 0, page).unwrap();
+        backend.set_access(&mapping).unwrap();
+
+        assert_eq!(
+            backend.read_bytes(&reservation, 2, 3).unwrap_err(),
+            BackendError::ReadFailed
+        );
+    }
+
+    #[test]
+    fn write_bytes_should_reject_unmapped_page() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(8).unwrap();
+        let page = backend.create_page().unwrap();
+        let mapping = backend.map(&reservation, 0, page).unwrap();
+        backend.set_access(&mapping).unwrap();
+
+        assert_eq!(
+            backend.write_bytes(&reservation, 3, &[1, 2]).unwrap_err(),
+            BackendError::WriteFailed
+        );
+        assert_eq!(mapping.page.data.borrow().as_slice(), &[0; 4]);
+    }
+
+    #[test]
+    fn write_bytes_should_reject_mapping_without_access() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(4).unwrap();
+        let page = backend.create_page().unwrap();
+        let mapping = backend.map(&reservation, 0, page).unwrap();
+
+        assert_eq!(
+            backend.write_bytes(&reservation, 0, &[1]).unwrap_err(),
+            BackendError::WriteFailed
+        );
+        assert_eq!(mapping.page.data.borrow().as_slice(), &[0; 4]);
+    }
+
+    #[test]
+    fn write_bytes_should_reject_pending_clear() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(4).unwrap();
+        let page = backend.create_page().unwrap();
+        let mapping = backend.map(&reservation, 0, page).unwrap();
+        backend.set_access(&mapping).unwrap();
+        backend.clear(&mapping).unwrap();
+
+        assert_eq!(
+            backend.write_bytes(&reservation, 0, &[1]).unwrap_err(),
+            BackendError::WriteFailed
+        );
+
+        backend.wait().unwrap();
+        backend.write_bytes(&reservation, 0, &[1]).unwrap();
+        assert_eq!(mapping.page.data.borrow().as_slice(), &[1, 0, 0, 0]);
     }
 }

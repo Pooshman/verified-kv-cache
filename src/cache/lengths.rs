@@ -1,6 +1,7 @@
 #[derive(Debug, PartialEq, Eq)]
 pub enum LengthError {
     Overflow,
+    ExceedsValid,
     ExceedsPrepared,
     ExceedsReserved,
     ShrinksValid,
@@ -22,7 +23,7 @@ impl Lengths {
             reserved,
         }
     }
-    #[allow(dead_code)]
+
     pub(crate) fn add_prepared(&mut self, bytes: usize) -> Result<(), LengthError> {
         let result = self
             .prepared
@@ -36,15 +37,14 @@ impl Lengths {
     }
 
     // valid_old <= valid_new <= prepared
-    #[allow(dead_code)]
-    pub(crate) fn record_completed_prefix(&mut self, n: usize) -> Result<(), LengthError> {
-        if n < self.valid {
+    pub(crate) fn record_completed_prefix(&mut self, bytes: usize) -> Result<(), LengthError> {
+        if bytes < self.valid {
             return Err(LengthError::ShrinksValid);
         }
-        if n > self.prepared {
+        if bytes > self.prepared {
             return Err(LengthError::ExceedsPrepared);
         }
-        self.valid = n;
+        self.valid = bytes;
         Ok(())
     }
 
