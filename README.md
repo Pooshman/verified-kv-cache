@@ -10,7 +10,7 @@ A Rust GPU KV-cache manager using CUDA virtual memory, with Rust ownership and F
 
 Rebuild the proposal with `tectonic -X compile docs/proposal.tex`.
 
-- [`src/lib.rs`](src/lib.rs): the Flux-annotated `Lengths` model for valid, prepared, and reserved bytes.
+- [`src/cache/lengths.rs`](src/cache/lengths.rs): the `Lengths` model for valid, prepared, and reserved bytes, with its Flux contracts. Check it with `cargo flux` (Linux, with Flux installed).
 - [`src/vmm.rs`](src/vmm.rs): a CUDA VMM capability probe, run as a GPU-only unit test.
 
 ```sh
