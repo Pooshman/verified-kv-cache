@@ -2,7 +2,7 @@
 name = "verified-kv-cache"
 version = "0.1.0"
 edition = "2024"
-description = "Rust and Flux experiments for GPU KV-cache memory management"
+description = "GPU KV-cache memory management in Rust with Flux"
 repository = "https://github.com/Pooshman/verified-kv-cache"
 readme = "README.md"
 publish = false
@@ -12,7 +12,9 @@ cuda = ["dep:cudarc"]
 
 [dependencies]
 cudarc = { version = "=0.19.10", optional = true, default-features = false, features = ["std", "driver", "dynamic-loading", "cuda-12000"] }
+flux-rs = { git = "https://github.com/flux-rs/flux.git", rev = "1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4" }
 
-[[example]]
-name = "driver_probe"
-required-features = ["cuda"]
+[package.metadata.flux]
+enabled = true
+check_overflow = "strict"
+include = ["src/cache/lengths.rs"]

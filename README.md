@@ -1,21 +1,27 @@
-# Verified KV-cache
+# Verified KV-Cache
 
-When a language model generates text, it keeps data from earlier tokens in GPU memory so it can use that data again. That data is called the **KV cache**. We’re building a Rust library that gives each request more GPU memory as it grows and safely reuses that memory when the request finishes.
+CSE 291Y (Fall 2026) research project by Purush Ram and Abdulaziz Aldhalaan.
 
-## The first GPU test
+A Rust GPU KV-cache manager using CUDA virtual memory, with Rust ownership and Flux refinement types for memory isolation. The manager and engine integration are still planned.
 
-Requests A and B start with separate blocks of GPU memory, called pages. A grows by adding a page without changing its starting address. When A finishes, C gets one of A’s old pages. The test checks that the page is clear before C writes to it and that B’s data stays intact.
+![Target KV-cache architecture](docs/architecture.svg)
 
-![A and B start with separate GPU pages. A adds a page as it grows. C reuses A’s cleared page while B keeps its data.](docs/assets/memory-reuse.svg)
+[Project proposal (PDF)](docs/proposal.pdf) · [LaTeX source](docs/proposal.tex) · [Figure source](docs/fig-mapping.tex)
 
-CUDA lets us give A consecutive addresses even when its physical pages are scattered across the GPU. We’re using Rust to track who owns each page and Flux, a checker for Rust, to check that new pages go at the right address and fit within the reserved space.
+Rebuild the proposal with `tectonic -X compile docs/proposal.tex`.
 
-## Project status
+- [`src/cache/lengths.rs`](src/cache/lengths.rs): the `Lengths` model for valid, prepared, and reserved bytes, with its Flux contracts. Check it with `cargo flux` (Linux, with Flux installed).
+- [`src/vmm.rs`](src/vmm.rs): a CUDA VMM capability probe, run as a GPU-only unit test.
 
-The repository includes a CUDA capability probe, two Flux examples that check byte counts, and a Qwen inference baseline. The Rust cache manager and the GPU reuse test described above are planned.
+```sh
+cargo fmt --check
+cargo check
+cargo test
+cargo clippy -- -D warnings
+```
 
-- [Set up the repo and run the checks](CONTRIBUTING.md)
-- [Read the memory model and test steps](docs/design.md)
-- [See the Qwen baseline run](experiments/candle-qwen/README.md)
+On an NVIDIA GPU with a CUDA driver, run the probe with:
 
-CSE 291Y, Fall 2026. [Submitted proposal (PDF)](docs/proposal.pdf)
+```sh
+cargo test --features cuda vmm::driver_supports_vmm -- --ignored --nocapture
+```
