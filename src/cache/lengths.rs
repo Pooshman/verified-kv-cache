@@ -1,3 +1,5 @@
+use flux_rs::attrs::{invariant, refined_by, spec};
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum LengthError {
     Overflow,
@@ -7,15 +9,22 @@ pub enum LengthError {
     ShrinksValid,
 }
 
+#[refined_by(v: int, p: int, r: int)]
+#[invariant(v <= p)]
+#[invariant(p <= r)]
 #[derive(Debug)]
 pub struct Lengths {
+    #[field(usize[v])]
     valid: usize,
+    #[field(usize[p])]
     prepared: usize,
+    #[field(usize[r])]
     reserved: usize,
 }
 
 // valid <= prepared <= reserved
 impl Lengths {
+    #[spec(fn(reserved: usize) -> Lengths[0, 0, reserved])]
     pub fn empty(reserved: usize) -> Self {
         Lengths {
             valid: 0,
@@ -24,11 +33,14 @@ impl Lengths {
         }
     }
 
+    // valid and reserved stay the same, prepared never shrinks
+    #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>
+        ensures self: Lengths{l: l.v == v && p <= l.p && l.r == r})]
     pub(crate) fn add_prepared(&mut self, bytes: usize) -> Result<(), LengthError> {
-        let result = self
-            .prepared
-            .checked_add(bytes)
-            .ok_or(LengthError::Overflow)?;
+        if bytes > usize::MAX - self.prepared {
+            return Err(LengthError::Overflow);
+        }
+        let result = self.prepared + bytes;
         if result > self.reserved {
             return Err(LengthError::ExceedsReserved);
         }
@@ -37,6 +49,9 @@ impl Lengths {
     }
 
     // valid_old <= valid_new <= prepared
+    // prepared and reserved stay the same, valid never shrinks
+    #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>
+        ensures self: Lengths{l: v <= l.v && l.p == p && l.r == r})]
     pub(crate) fn record_completed_prefix(&mut self, bytes: usize) -> Result<(), LengthError> {
         if bytes < self.valid {
             return Err(LengthError::ShrinksValid);
@@ -48,14 +63,17 @@ impl Lengths {
         Ok(())
     }
 
+    #[spec(fn(&Lengths[@v, @p, @r]) -> usize[v])]
     pub fn valid(&self) -> usize {
         self.valid
     }
 
+    #[spec(fn(&Lengths[@v, @p, @r]) -> usize[p])]
     pub fn prepared(&self) -> usize {
         self.prepared
     }
 
+    #[spec(fn(&Lengths[@v, @p, @r]) -> usize[r])]
     pub fn reserved(&self) -> usize {
         self.reserved
     }
