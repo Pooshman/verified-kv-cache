@@ -153,7 +153,7 @@ impl PageBackend for MockBackend {
     fn page_bytes(&self) -> usize {
         self.page_bytes
     }
-    
+
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError> {
         if self.should_fail(MockOperation::Reserve) {
             return Err(ReservationFailed);

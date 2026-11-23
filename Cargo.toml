@@ -18,3 +18,6 @@ flux-rs = { git = "https://github.com/flux-rs/flux.git", rev = "1b04d5e6f8247766
 enabled = true
 check_overflow = "strict"
 include = ["src/cache/lengths.rs"]
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
