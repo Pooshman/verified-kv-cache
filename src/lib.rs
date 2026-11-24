@@ -8,5 +8,5 @@ pub mod cache;
 #[forbid(unsafe_code)]
 mod util;
 
-#[cfg(all(test, feature = "cuda"))]
-mod vmm;
+#[cfg(feature = "cuda")]
+pub mod vmm;
