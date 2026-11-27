@@ -10,7 +10,9 @@ mod prepare;
 mod request;
 #[cfg(test)]
 mod tests;
+mod view;
 use request::{RequestState, RequestStatus};
+pub use view::KvView;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CacheError {
@@ -189,8 +191,7 @@ impl<B: PageBackend> CacheManager<B> {
         Ok(bytes)
     }
 
-    #[cfg(test)]
-    fn record_completed_prefix(
+    pub fn record_completed_prefix(
         &mut self,
         request_id: RequestId,
         bytes: usize,
@@ -198,6 +199,7 @@ impl<B: PageBackend> CacheManager<B> {
         self.ensure_running()?;
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
         request.ensure_usable()?;
+        self.backend.wait()?;
         request.lengths.record_completed_prefix(bytes)?;
         Ok(())
     }

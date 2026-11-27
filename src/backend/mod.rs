@@ -71,6 +71,15 @@ pub trait PageBackend {
     /// On failure, no reservation is created.
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError>;
 
+    /// Returns the base address of a reservation.
+    ///
+    /// The address does not change for the lifetime of the reservation.
+    ///
+    /// Only bytes backed by a mapped and accessible page may be accessed
+    /// through it. The address must not be used after the reservation
+    /// is freed.
+    fn address(&self, reservation: &Self::Reservation) -> Self::Address;
+
     /// Allocates one physical page of `page_bytes` bytes.
     ///
     /// The page is not mapped and its contents are unspecified.

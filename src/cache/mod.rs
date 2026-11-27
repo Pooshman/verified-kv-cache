@@ -3,4 +3,4 @@ mod manager;
 
 pub use lengths::{LengthError, Lengths};
 
-pub use manager::{CacheError, CacheManager, CacheStats, RequestId};
+pub use manager::{CacheError, CacheManager, CacheStats, KvView, RequestId};

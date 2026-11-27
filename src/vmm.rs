@@ -334,6 +334,10 @@ impl PageBackend for VmmContext {
             .map_err(|_| BackendError::ReservationFailed)
     }
 
+    fn address(&self, reservation: &Self::Reservation) -> Self::Address {
+        reservation.base
+    }
+
     fn create_page(&mut self) -> Result<Self::Page, BackendError> {
         self.alloc_page()
             .map_err(|_| BackendError::AllocationFailed)

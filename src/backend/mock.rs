@@ -148,7 +148,7 @@ impl PageBackend for MockBackend {
     type Reservation = MockReservation;
     type Page = MockPage;
     type Mapping = MockMapping;
-    type Address = ();
+    type Address = u64;
 
     fn page_bytes(&self) -> usize {
         self.page_bytes
@@ -165,6 +165,10 @@ impl PageBackend for MockBackend {
             backend_id: self.backend_id,
             bytes,
         })
+    }
+
+    fn address(&self, reservation: &Self::Reservation) -> Self::Address {
+        reservation.id
     }
 
     fn create_page(&mut self) -> Result<Self::Page, BackendError> {
@@ -528,6 +532,19 @@ mod tests {
         let mapping = backend.map(&reservation, 0, page).unwrap();
         backend.unmap(mapping).unwrap();
         backend.map(&reservation, 0, page2).unwrap();
+    }
+
+    #[test]
+    fn address_should_identify_reservation() {
+        let mut backend = MockBackend::new(4);
+        let reservation = backend.reserve(8).unwrap();
+        let reservation2 = backend.reserve(8).unwrap();
+
+        assert_eq!(backend.address(&reservation), backend.address(&reservation));
+        assert_ne!(
+            backend.address(&reservation),
+            backend.address(&reservation2)
+        );
     }
 
     #[test]
