@@ -11,18 +11,22 @@ pub struct KvView<'a, B: PageBackend> {
 }
 
 impl<'a, B: PageBackend> KvView<'a, B> {
+    /// Where the request's memory starts.
     pub fn address(&self) -> B::Address {
         self.address
     }
 
+    /// Bytes that hold committed data.
     pub fn valid(&self) -> usize {
         self.lengths.valid()
     }
 
+    /// Bytes that are mapped, cleared and safe to use.
     pub fn prepared(&self) -> usize {
         self.lengths.prepared()
     }
 
+    /// The most bytes the request may ever use.
     pub fn reserved(&self) -> usize {
         self.lengths.reserved()
     }

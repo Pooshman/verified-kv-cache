@@ -28,13 +28,21 @@ enum ManagerStatus {
 /// Counts of what the manager currently holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheStats {
+    /// Requests that exist, including ones being released.
     pub requests: usize,
+    /// Pages mapped into requests and ready to use.
     pub mapped_pages: usize,
+    /// Pages a failure left mapped, waiting for a retry.
     pub cleanup_pages: usize,
+    /// Pages in the pool, ready to be reused.
     pub free_pages: usize,
+    /// Pages the backend refused to release.
     pub quarantined_pages: usize,
+    /// Bytes reserved, summed over all requests.
     pub reserved_bytes: usize,
+    /// Bytes prepared, summed over all requests.
     pub prepared_bytes: usize,
+    /// Bytes committed, summed over all requests.
     pub valid_bytes: usize,
 }
 
