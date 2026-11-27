@@ -22,6 +22,10 @@ impl<'a, B: PageBackend> KvView<'a, B> {
     pub fn prepared(&self) -> usize {
         self.lengths.prepared()
     }
+
+    pub fn reserved(&self) -> usize {
+        self.lengths.reserved()
+    }
 }
 
 impl<B: PageBackend> CacheManager<B> {
@@ -31,8 +35,8 @@ impl<B: PageBackend> CacheManager<B> {
     /// mapped, accessible and were cleared before they became usable.
     ///
     /// ```
+    /// use verified_kv_cache::CacheManager;
     /// use verified_kv_cache::backend::mock::MockBackend;
-    /// use verified_kv_cache::cache::CacheManager;
     ///
     /// let mut cache = CacheManager::new(MockBackend::new(4));
     /// let request_id = cache.create_request(8).unwrap();
@@ -45,8 +49,8 @@ impl<B: PageBackend> CacheManager<B> {
     /// Releasing the request while the view is still in use does not compile:
     ///
     /// ```compile_fail
+    /// use verified_kv_cache::CacheManager;
     /// use verified_kv_cache::backend::mock::MockBackend;
-    /// use verified_kv_cache::cache::CacheManager;
     ///
     /// let mut cache = CacheManager::new(MockBackend::new(4));
     /// let request_id = cache.create_request(8).unwrap();

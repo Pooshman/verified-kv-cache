@@ -1,6 +1,9 @@
 use super::*;
 
 impl<B: PageBackend> CacheManager<B> {
+    /// Reserves `capacity` bytes of address space for a new request.
+    ///
+    /// No memory is mapped until `prepare`.
     pub fn create_request(&mut self, capacity: usize) -> Result<RequestId, CacheError> {
         self.ensure_running()?;
         if capacity == 0 || !capacity.is_multiple_of(self.backend.page_bytes()) {
@@ -13,6 +16,9 @@ impl<B: PageBackend> CacheManager<B> {
         Ok(request_id)
     }
 
+    /// Unmaps the request's pages and frees its reservation.
+    ///
+    /// On failure the request stays, and the call can be repeated.
     pub fn release_request(&mut self, request_id: RequestId) -> Result<(), CacheError> {
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
         request.status = RequestStatus::Releasing;
@@ -46,6 +52,9 @@ impl<B: PageBackend> CacheManager<B> {
         }
     }
 
+    /// Releases every request and every page.
+    ///
+    /// On failure it can be called again to retry what is left.
     pub fn shutdown(&mut self) -> Result<(), CacheError> {
         self.status = ManagerStatus::ShuttingDown;
         let request_ids: Vec<RequestId> = self.requests.keys().copied().collect();

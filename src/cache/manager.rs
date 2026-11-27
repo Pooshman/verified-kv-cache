@@ -1,6 +1,6 @@
 use crate::backend::{BackendError, PageBackend};
+use crate::cache::lengths::{LengthError, Lengths};
 use crate::cache::manager::pool::PagePool;
-use crate::cache::{LengthError, Lengths};
 use crate::util::id::next_id;
 use std::collections::HashMap;
 
@@ -14,6 +14,7 @@ mod view;
 use request::{RequestState, RequestStatus};
 pub use view::KvView;
 
+/// Why a cache manager call failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CacheError {
     InvalidCapacity,
@@ -27,6 +28,14 @@ pub enum CacheError {
     Length(LengthError),
 }
 
+impl std::fmt::Display for CacheError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for CacheError {}
+
 impl From<BackendError> for CacheError {
     fn from(error: BackendError) -> Self {
         Self::Backend(error)
@@ -39,6 +48,7 @@ impl From<LengthError> for CacheError {
     }
 }
 
+/// Identifies one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RequestId(u64);
 
@@ -48,6 +58,7 @@ enum ManagerStatus {
     ShuttingDown,
 }
 
+/// Counts of what the manager currently holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheStats {
     pub requests: usize,
@@ -60,6 +71,9 @@ pub struct CacheStats {
     pub valid_bytes: usize,
 }
 
+/// Gives each request its own range of memory and grows it on demand.
+///
+/// Pages are cleared before a request can use them.
 pub struct CacheManager<B: PageBackend> {
     backend: B,
     requests: HashMap<RequestId, RequestState<B>>,
@@ -69,6 +83,7 @@ pub struct CacheManager<B: PageBackend> {
 }
 
 impl<B: PageBackend> CacheManager<B> {
+    /// Creates a manager that owns `backend`.
     pub fn new(backend: B) -> Self {
         CacheManager {
             backend,
@@ -107,6 +122,7 @@ impl<B: PageBackend> CacheManager<B> {
         requests.get(&request_id).ok_or(CacheError::UnknownRequest)
     }
 
+    /// Retries the unmapping that a failed `prepare` left unfinished.
     pub fn retry_cleanup(&mut self, request_id: RequestId) -> Result<(), CacheError> {
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
         if request.cleanup_mappings.is_empty() {
@@ -126,10 +142,12 @@ impl<B: PageBackend> CacheManager<B> {
         Ok(())
     }
 
+    /// Size of one page in bytes.
     pub fn page_bytes(&self) -> usize {
         self.backend.page_bytes()
     }
 
+    /// Returns the current counts.
     pub fn stats(&self) -> CacheStats {
         let mut stats = CacheStats {
             requests: self.requests.len(),
@@ -151,6 +169,7 @@ impl<B: PageBackend> CacheManager<B> {
         stats
     }
 
+    /// Copies `data` from the host to the end of the valid bytes and commits it.
     pub fn write(&mut self, request_id: RequestId, data: &[u8]) -> Result<(), CacheError> {
         self.ensure_running()?;
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
@@ -169,6 +188,7 @@ impl<B: PageBackend> CacheManager<B> {
         Ok(())
     }
 
+    /// Copies `length` valid bytes back to the host, starting at `offset`.
     pub fn read(
         &mut self,
         request_id: RequestId,
@@ -191,24 +211,16 @@ impl<B: PageBackend> CacheManager<B> {
         Ok(bytes)
     }
 
-    pub fn record_completed_prefix(
-        &mut self,
-        request_id: RequestId,
-        bytes: usize,
-    ) -> Result<(), CacheError> {
+    /// Marks the first `bytes` of the request as valid.
+    ///
+    /// Waits for the backend first, so everything written so far has finished.
+    /// `bytes` cannot go down, and cannot pass the prepared bytes.
+    pub fn commit(&mut self, request_id: RequestId, bytes: usize) -> Result<(), CacheError> {
         self.ensure_running()?;
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
         request.ensure_usable()?;
         self.backend.wait()?;
         request.lengths.record_completed_prefix(bytes)?;
         Ok(())
-    }
-
-    pub fn request_lengths(&self, request_id: RequestId) -> Result<&Lengths, CacheError> {
-        let request = Self::find_request(&self.requests, request_id)?;
-        if request.status == RequestStatus::Releasing {
-            return Err(CacheError::RequestReleasing);
-        }
-        Ok(&request.lengths)
     }
 }

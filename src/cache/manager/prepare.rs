@@ -1,6 +1,9 @@
 use super::*;
 
 impl<B: PageBackend> CacheManager<B> {
+    /// Maps and clears pages until the first `target_bytes` are prepared.
+    ///
+    /// On failure the prepared bytes are unchanged.
     pub fn prepare(
         &mut self,
         request_id: RequestId,
