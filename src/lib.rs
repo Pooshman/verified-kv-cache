@@ -39,7 +39,7 @@ pub mod backend;
 #[forbid(unsafe_code)]
 pub mod cache;
 #[forbid(unsafe_code)]
-mod util;
+mod id;
 
 #[cfg(feature = "cuda")]
 pub mod vmm;
