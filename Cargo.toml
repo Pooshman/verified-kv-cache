@@ -11,7 +11,7 @@ publish = false
 cuda = ["dep:cudarc"]
 
 [dependencies]
-cudarc = { version = "=0.19.10", optional = true, default-features = false, features = ["std", "driver", "dynamic-loading", "cuda-12000"] }
+cudarc = { version = "=0.19.10", optional = true, default-features = false, features = ["std", "driver", "fallback-dynamic-loading", "cuda-12000"] }
 flux-rs = { git = "https://github.com/flux-rs/flux.git", rev = "1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4" }
 
 [package.metadata.flux]

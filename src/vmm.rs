@@ -334,6 +334,10 @@ impl PageBackend for VmmContext {
             .map_err(|_| BackendError::ReservationFailed)
     }
 
+    fn address(&self, reservation: &Self::Reservation) -> Self::Address {
+        reservation.base
+    }
+
     fn create_page(&mut self) -> Result<Self::Page, BackendError> {
         self.alloc_page()
             .map_err(|_| BackendError::AllocationFailed)
@@ -397,137 +401,6 @@ impl PageBackend for VmmContext {
             ))
         }
         .map_err(|_| BackendError::AccessFailed)
-    }
-
-    fn clear(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError> {
-        // SAFETY: `mapping.ptr` is mapped and accessible for `mapping.page_bytes`.
-        unsafe { check(sys::cuMemsetD8_v2(mapping.ptr, 0, mapping.page_bytes)) }
-            .map_err(|_| BackendError::ClearFailed)
-    }
-
-    fn write_bytes(
-        &mut self,
-        reservation: &Self::Reservation,
-        offset: usize,
-        data: &[u8],
-    ) -> Result<(), BackendError> {
-        VmmContext::write_bytes(self, reservation, offset, data)
-            .map_err(|_| BackendError::WriteFailed)
-    }
-
-    fn read_bytes(
-        &mut self,
-        reservation: &Self::Reservation,
-        offset: usize,
-        length: usize,
-    ) -> Result<Vec<u8>, BackendError> {
-        VmmContext::read_bytes(self, reservation, offset, length)
-            .map_err(|_| BackendError::ReadFailed)
-    }
-
-    fn wait(&mut self) -> Result<(), BackendError> {
-        // SAFETY: `self._ctx` is the active primary CUDA context on `self.device`.
-        unsafe { check(sys::cuCtxSynchronize()) }.map_err(|_| BackendError::SynchronizationFailed)
-    }
-
-    fn release(&mut self, page: Self::Page) -> Result<(), (Self::Page, BackendError)> {
-        // SAFETY: `page.handle` is an unmapped `cuMemCreate` allocation owned by `page`.
-        let res = unsafe { check(sys::cuMemRelease(page.handle)) };
-        if res.is_err() {
-            return Err((page, BackendError::PageReleaseFailed));
-        }
-        std::mem::forget(page);
-        Ok(())
-    }
-
-    fn free(
-        &mut self,
-        reservation: Self::Reservation,
-    ) -> Result<(), (Self::Reservation, BackendError)> {
-        // SAFETY: `reservation.base` was reserved for `reservation.reserved_bytes` and has no
-        // remaining mappings per `PageBackend::free` contract.
-        let res = unsafe {
-            check(sys::cuMemAddressFree(
-                reservation.base,
-                reservation.reserved_bytes,
-            ))
-        };
-        if res.is_err() {
-            return Err((reservation, BackendError::ReservationFreeFailed));
-        }
-        std::mem::forget(reservation);
-        Ok(())
-    }
-}
-
-impl PageBackend for VmmContext {
-    type Reservation = VaReservation;
-    type Page = PhysicalPage<Dirty>;
-    type Mapping = CudaMapping;
-    type Address = sys::CUdeviceptr;
-
-    fn page_bytes(&self) -> usize {
-        self.page_bytes
-    }
-
-    fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError> {
-        self.reserve_va(bytes)
-            .map_err(|_| BackendError::ReservationFailed)
-    }
-
-    fn create_page(&mut self) -> Result<Self::Page, BackendError> {
-        self.alloc_page()
-            .map_err(|_| BackendError::AllocationFailed)
-    }
-
-    fn map(
-        &mut self,
-        reservation: &Self::Reservation,
-        offset: usize,
-        page: Self::Page,
-    ) -> Result<Self::Mapping, (Self::Page, BackendError)> {
-        if !offset.is_multiple_of(self.page_bytes)
-            || offset
-                .checked_add(self.page_bytes)
-                .is_none_or(|end| end > reservation.reserved_bytes)
-        {
-            return Err((page, BackendError::MappingFailed));
-        }
-        let ptr = reservation.base + offset as u64;
-        // SAFETY: `offset` is page-aligned and `[offset, offset + page_bytes)` lies inside
-        // `reservation.reserved_bytes`. On failure `page` is returned intact to the caller.
-        let res = unsafe { check(sys::cuMemMap(ptr, page.page_bytes, 0, page.handle, 0)) };
-        if res.is_err() {
-            return Err((page, BackendError::MappingFailed));
-        }
-        let handle = page.handle;
-        let page_bytes = page.page_bytes;
-        std::mem::forget(page);
-        Ok(CudaMapping {
-            ptr,
-            handle,
-            page_bytes,
-        })
-    }
-
-    fn unmap(&mut self, mapping: Self::Mapping) -> Result<Self::Page, (Self::Mapping, BackendError)> {
-        // SAFETY: `mapping` represents a live mapping of `mapping.page_bytes` at `mapping.ptr`.
-        let res = unsafe { check(sys::cuMemUnmap(mapping.ptr, mapping.page_bytes)) };
-        if res.is_err() {
-            return Err((mapping, BackendError::UnmappingFailed));
-        }
-        Ok(PhysicalPage {
-            handle: mapping.handle,
-            page_bytes: mapping.page_bytes,
-            _state: PhantomData,
-        })
-    }
-
-    fn set_access(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError> {
-        let access = rw_access(self.device);
-        // SAFETY: `mapping.ptr` is mapped for `mapping.page_bytes` on `self.device`.
-        unsafe { check(sys::cuMemSetAccess(mapping.ptr, mapping.page_bytes, &access, 1)) }
-            .map_err(|_| BackendError::AccessFailed)
     }
 
     fn clear(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError> {
@@ -764,73 +637,6 @@ mod tests {
         let mut mgr = CacheManager::new(vmm);
 
         let req_a = mgr.create_request(2 * page).map_err(|e| format!("{e:?}"))?;
-        mgr.prepare(req_a, 2 * page).map_err(|e| format!("{e:?}"))?;
-
-        let payload = vec![0xAB_u8; 64];
-        mgr.write(req_a, &payload).map_err(|e| format!("{e:?}"))?;
-        assert_eq!(
-            mgr.read(req_a, 0, payload.len())
-                .map_err(|e| format!("{e:?}"))?,
-            payload
-        );
-
-        mgr.release_request(req_a).map_err(|e| format!("{e:?}"))?;
-        let req_b = mgr.create_request(page).map_err(|e| format!("{e:?}"))?;
-        mgr.prepare(req_b, page).map_err(|e| format!("{e:?}"))?;
-        mgr.shutdown().map_err(|e| format!("{e:?}"))?;
-        println!("CacheManager<VmmContext> end-to-end lifecycle passed on RTX 4060!");
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires an NVIDIA GPU and CUDA driver"]
-    fn multi_request_growth_and_scrub_isolation() -> Result<(), String> {
-        let vmm = VmmContext::new(0)?;
-        let page = vmm.page_bytes();
-        let mut va_a = vmm.reserve_va(2 * page)?;
-        let mut va_b = vmm.reserve_va(page)?;
-        let mut va_c = vmm.reserve_va(page)?;
-
-        // Map page 0 for Request A and Request B, then grow Request A across the 2 MiB boundary.
-        let m_a0 = vmm.map_page(&mut va_a, 0, vmm.scrub_page(vmm.alloc_page()?)?)?;
-        let m_b0 = vmm.map_page(&mut va_b, 0, vmm.scrub_page(vmm.alloc_page()?)?)?;
-        let m_a1 = vmm.map_page(&mut va_a, page, vmm.scrub_page(vmm.alloc_page()?)?)?;
-
-        let b_secret = b"REQ_B_ISOLATED";
-        vmm.write_bytes(&va_b, 0, b_secret)?;
-
-        let cross_boundary = b"CROSS_PAGE_BOUNDARY";
-        let cross_off = page - 5;
-        vmm.write_bytes(&va_a, cross_off, cross_boundary)?;
-        assert_eq!(
-            vmm.read_bytes(&va_a, cross_off, cross_boundary.len())?,
-            cross_boundary
-        );
-
-        // Retire A -> scrub page 0 -> reuse in C; verify C reads zeros and B is untouched.
-        let dirty_a0 = vmm.unmap_page(&mut va_a, m_a0)?;
-        let _ = vmm.unmap_page(&mut va_a, m_a1)?;
-        let m_c0 = vmm.map_page(&mut va_c, 0, vmm.scrub_page(dirty_a0)?)?;
-        assert_eq!(vmm.read_bytes(&va_c, 0, 32)?, vec![0_u8; 32]);
-        assert_eq!(vmm.read_bytes(&va_b, 0, b_secret.len())?, b_secret);
-
-        let _ = vmm.unmap_page(&mut va_b, m_b0)?;
-        let _ = vmm.unmap_page(&mut va_c, m_c0)?;
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires an NVIDIA GPU and CUDA driver"]
-    fn cache_manager_runs_on_rtx4060() -> Result<(), String> {
-        use crate::cache::CacheManager;
-
-        let vmm = VmmContext::new(0)?;
-        let page = vmm.page_bytes();
-        let mut mgr = CacheManager::new(vmm);
-
-        let req_a = mgr
-            .create_request(2 * page)
-            .map_err(|e| format!("{e:?}"))?;
         mgr.prepare(req_a, 2 * page).map_err(|e| format!("{e:?}"))?;
 
         let payload = vec![0xAB_u8; 64];

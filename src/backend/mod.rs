@@ -1,5 +1,6 @@
 pub mod mock;
 
+/// Why a backend operation failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum BackendError {
     IdExhausted,
@@ -15,6 +16,14 @@ pub enum BackendError {
     PageReleaseFailed,
     ReservationFailed,
 }
+
+impl std::fmt::Display for BackendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for BackendError {}
 
 /// Backend abstraction for managing virtual reservations,
 /// physical pages, and their mappings.
@@ -70,6 +79,15 @@ pub trait PageBackend {
     ///
     /// On failure, no reservation is created.
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError>;
+
+    /// Returns the base address of a reservation.
+    ///
+    /// The address does not change for the lifetime of the reservation.
+    ///
+    /// Only bytes backed by a mapped and accessible page may be accessed
+    /// through it. The address must not be used after the reservation
+    /// is freed.
+    fn address(&self, reservation: &Self::Reservation) -> Self::Address;
 
     /// Allocates one physical page of `page_bytes` bytes.
     ///

@@ -496,32 +496,32 @@ fn read_should_propagate_backend_failure() {
 }
 
 #[test]
-fn record_completed_prefix_should_update_valid_length() {
+fn commit_should_update_valid_length() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
     cache.prepare(request_id, 4).unwrap();
-    cache.record_completed_prefix(request_id, 3).unwrap();
+    cache.commit(request_id, 3).unwrap();
     let request = cache.requests.get(&request_id).unwrap();
     assert_eq!(request.lengths.valid(), 3)
 }
 
 #[test]
-fn record_completed_prefix_should_reject_unknown_request() {
+fn commit_should_reject_unknown_request() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request = RequestId(2);
     assert_eq!(
-        cache.record_completed_prefix(request, 4).unwrap_err(),
+        cache.commit(request, 4).unwrap_err(),
         CacheError::UnknownRequest
     )
 }
 
 #[test]
-fn record_completed_prefix_should_reject_unprepared_bytes() {
+fn commit_should_reject_unprepared_bytes() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
     cache.prepare(request_id, 4).unwrap();
     assert_eq!(
-        cache.record_completed_prefix(request_id, 6).unwrap_err(),
+        cache.commit(request_id, 6).unwrap_err(),
         CacheError::Length(LengthError::ExceedsPrepared)
     );
     let request = cache.requests.get(&request_id).unwrap();
@@ -529,26 +529,40 @@ fn record_completed_prefix_should_reject_unprepared_bytes() {
 }
 
 #[test]
-fn record_completed_prefix_should_reject_shrinking_valid() {
+fn commit_should_preserve_valid_on_wait_failure() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
     cache.prepare(request_id, 4).unwrap();
-    cache.record_completed_prefix(request_id, 3).unwrap();
+    cache.backend.inject_failure(MockOperation::Wait);
     assert_eq!(
-        cache.record_completed_prefix(request_id, 2).unwrap_err(),
+        cache.commit(request_id, 2).unwrap_err(),
+        CacheError::Backend(SynchronizationFailed)
+    );
+    let request = cache.requests.get(&request_id).unwrap();
+    assert_eq!(request.lengths.valid(), 0)
+}
+
+#[test]
+fn commit_should_reject_shrinking_valid() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request_id = cache.create_request(8).unwrap();
+    cache.prepare(request_id, 4).unwrap();
+    cache.commit(request_id, 3).unwrap();
+    assert_eq!(
+        cache.commit(request_id, 2).unwrap_err(),
         CacheError::Length(LengthError::ShrinksValid)
     );
     let request = cache.requests.get(&request_id).unwrap();
     assert_eq!(request.lengths.valid(), 3)
 }
 #[test]
-fn record_completed_prefix_should_reject_pending_cleanup() {
+fn commit_should_reject_pending_cleanup() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
     cache.backend.inject_failure(MockOperation::Wait);
     cache.prepare(request_id, 4).unwrap_err();
     assert_eq!(
-        cache.record_completed_prefix(request_id, 2).unwrap_err(),
+        cache.commit(request_id, 2).unwrap_err(),
         CacheError::CleanupPending
     );
 }
@@ -655,47 +669,98 @@ fn release_request_should_reclaim_pending_cleanup() {
 }
 
 #[test]
-fn request_lengths_should_return_current_lengths() {
+fn view_should_return_address_and_lengths() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
-    let lengths = cache.request_lengths(request_id).unwrap();
-    assert_eq!(lengths.reserved(), 8);
-    assert_eq!(lengths.prepared(), 0);
-    assert_eq!(lengths.valid(), 0);
+    cache.prepare(request_id, 4).unwrap();
+    cache.write(request_id, &[1, 2]).unwrap();
 
-    cache.prepare(request_id, 8).unwrap();
-    let lengths = cache.request_lengths(request_id).unwrap();
-    assert_eq!(lengths.reserved(), 8);
-    assert_eq!(lengths.prepared(), 8);
-    assert_eq!(lengths.valid(), 0);
+    let request = cache.requests.get(&request_id).unwrap();
+    let address = cache.backend.address(&request.reservation);
 
-    cache.record_completed_prefix(request_id, 4).unwrap();
-
-    let lengths = cache.request_lengths(request_id).unwrap();
-    assert_eq!(lengths.reserved(), 8);
-    assert_eq!(lengths.prepared(), 8);
-    assert_eq!(lengths.valid(), 4);
+    let view = cache.view(request_id).unwrap();
+    assert_eq!(view.address(), address);
+    assert_eq!(view.valid(), 2);
+    assert_eq!(view.prepared(), 4);
 }
 
 #[test]
-fn request_lengths_should_reject_unknown_request() {
+fn view_should_differ_between_requests() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request_id = cache.create_request(8).unwrap();
+    let request_id2 = cache.create_request(8).unwrap();
+
+    let view = cache.view(request_id).unwrap();
+    let view2 = cache.view(request_id2).unwrap();
+    assert_ne!(view.address(), view2.address());
+}
+
+#[test]
+fn view_should_reject_pending_cleanup() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request_id = cache.create_request(8).unwrap();
+    cache.backend.inject_failure(MockOperation::Wait);
+    cache.prepare(request_id, 4).unwrap_err();
+    assert_eq!(
+        cache.view(request_id).unwrap_err(),
+        CacheError::CleanupPending
+    );
+}
+
+#[test]
+fn view_should_reject_shutdown() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request_id = cache.create_request(8).unwrap();
+    cache.backend.inject_failure(MockOperation::Free);
+    cache.shutdown().unwrap_err();
+    assert_eq!(
+        cache.view(request_id).unwrap_err(),
+        CacheError::ShuttingDown
+    );
+}
+
+#[test]
+fn view_should_return_current_lengths() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request_id = cache.create_request(8).unwrap();
+    let view = cache.view(request_id).unwrap();
+    assert_eq!(view.reserved(), 8);
+    assert_eq!(view.prepared(), 0);
+    assert_eq!(view.valid(), 0);
+
+    cache.prepare(request_id, 8).unwrap();
+    let view = cache.view(request_id).unwrap();
+    assert_eq!(view.reserved(), 8);
+    assert_eq!(view.prepared(), 8);
+    assert_eq!(view.valid(), 0);
+
+    cache.commit(request_id, 4).unwrap();
+
+    let view = cache.view(request_id).unwrap();
+    assert_eq!(view.reserved(), 8);
+    assert_eq!(view.prepared(), 8);
+    assert_eq!(view.valid(), 4);
+}
+
+#[test]
+fn view_should_reject_unknown_request() {
     let cache = CacheManager::new(MockBackend::new(4));
     let request_id = RequestId(2);
     assert_eq!(
-        cache.request_lengths(request_id).unwrap_err(),
+        cache.view(request_id).unwrap_err(),
         CacheError::UnknownRequest
     )
 }
 
 #[test]
-fn request_lengths_should_reject_releasing_request() {
+fn view_should_reject_releasing_request() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
     cache.prepare(request_id, 8).unwrap();
     cache.backend.inject_failure(MockOperation::Unmap);
     cache.release_request(request_id).unwrap_err();
     assert_eq!(
-        cache.request_lengths(request_id).unwrap_err(),
+        cache.view(request_id).unwrap_err(),
         CacheError::RequestReleasing
     )
 }
@@ -824,10 +889,7 @@ fn shutdown_should_reject_new_work() {
     assert_eq!(cache.status, ManagerStatus::ShuttingDown);
     assert_eq!(cache.create_request(8), Err(CacheError::ShuttingDown));
     assert_eq!(cache.prepare(request_id, 8), Err(CacheError::ShuttingDown));
-    assert_eq!(
-        cache.record_completed_prefix(request_id, 4),
-        Err(CacheError::ShuttingDown)
-    );
+    assert_eq!(cache.commit(request_id, 4), Err(CacheError::ShuttingDown));
 }
 
 #[test]
