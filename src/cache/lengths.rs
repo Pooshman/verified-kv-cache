@@ -50,10 +50,11 @@ impl Lengths {
         Ok(())
     }
 
-    // valid_old <= valid_new <= prepared
-    // prepared and reserved stay the same, valid never shrinks
-    #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>
-        ensures self: Lengths{l: v <= l.v && l.p == p && l.r == r})]
+    // ok exactly when bytes is between valid and prepared
+    // then valid becomes bytes, otherwise nothing changes
+    #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>[#ok]
+        ensures ok == (v <= bytes && bytes <= p),
+                self: Lengths[if ok { bytes } else { v }, p, r])]
     pub(crate) fn record_completed_prefix(&mut self, bytes: usize) -> Result<(), LengthError> {
         if bytes < self.valid {
             return Err(LengthError::ShrinksValid);

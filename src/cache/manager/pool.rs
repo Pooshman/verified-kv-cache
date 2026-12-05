@@ -13,37 +13,16 @@ impl<B: PageBackend> PagePool<B> {
         }
     }
 
-    /// Take `count` pages: reuse free ones first, create the rest.
-    /// All or nothing: on failure, every page taken so far goes back to `free`.
-    pub(super) fn acquire(
-        &mut self,
-        backend: &mut B,
-        count: usize,
-    ) -> Result<Vec<B::Page>, BackendError> {
-        let mut pages: Vec<B::Page> = Vec::new();
-        for _ in 0..count {
-            let page = match self.free.pop() {
-                Some(page) => page,
-                None => match backend.create_page() {
-                    Ok(page) => page,
-                    Err(error) => {
-                        self.free.extend(pages);
-                        return Err(error);
-                    }
-                },
-            };
-
-            pages.push(page);
+    /// Take one page: reuse a free one, or create a new one.
+    pub(super) fn take(&mut self, backend: &mut B) -> Result<B::Page, BackendError> {
+        match self.free.pop() {
+            Some(page) => Ok(page),
+            None => backend.create_page(),
         }
-        Ok(pages)
     }
 
     pub(super) fn put_back(&mut self, page: B::Page) {
         self.free.push(page);
-    }
-
-    pub(super) fn put_back_all(&mut self, pages: Vec<B::Page>) {
-        self.free.extend(pages);
     }
 
     pub(super) fn release_free(&mut self, backend: &mut B) -> Result<(), BackendError> {
