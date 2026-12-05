@@ -1,0 +1,50 @@
+# Format, build, test and lint checks, plus the Flux contracts, on every push.
+
+version: 2.1
+
+executors:
+  rust:
+    docker:
+      - image: cimg/rust:1.98.0
+
+jobs:
+  # The commands from the "Checks" section of the README.
+  check:
+    executor: rust
+    steps:
+      - checkout
+      - run: rustup toolchain install  # adds clippy, from rust-toolchain.toml
+      - run: cargo fmt --check
+      - run: cargo check
+      - run: cargo test
+      - run: cargo clippy -- -D warnings
+      - run: cargo clippy --features cuda --all-targets -- -D warnings
+
+  flux:
+    executor: rust
+    resource_class: large
+    steps:
+      - checkout
+      # Flux takes minutes to build. It is cached until the pinned revision
+      # or the install script changes.
+      - run: grep -m1 'flux.git' Cargo.toml > /tmp/flux-revision
+      - restore_cache:
+          key: flux-{{ checksum "/tmp/flux-revision" }}-{{ checksum ".circleci/scripts/install-flux.sh" }}
+      - run:
+          command: bash .circleci/scripts/install-flux.sh
+          no_output_timeout: 30m
+      - save_cache:
+          key: flux-{{ checksum "/tmp/flux-revision" }}-{{ checksum ".circleci/scripts/install-flux.sh" }}
+          paths:
+            - ~/.cargo/bin/flux
+            - ~/.cargo/bin/cargo-flux
+            - ~/.cargo/bin/fixpoint
+            - ~/.cargo/bin/z3
+            - ~/.flux
+      - run: cargo flux
+
+workflows:
+  check:
+    jobs:
+      - check
+      - flux
