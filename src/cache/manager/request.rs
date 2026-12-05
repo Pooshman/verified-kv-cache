@@ -1,13 +1,19 @@
 use super::*;
+use flux_rs::attrs::{refined_by, spec, trusted};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RequestStatus {
     Active,
     Releasing,
 }
+
+// refined by the request's lengths: valid, prepared, reserved
+#[refined_by(v: int, p: int, r: int)]
 pub(super) struct RequestState<B: PageBackend> {
     pub(super) reservation: B::Reservation,
     pub(super) mappings: Vec<B::Mapping>,
     pub(super) cleanup_mappings: Vec<B::Mapping>,
+    #[field(Lengths[v, p, r])]
     pub(super) lengths: Lengths,
     pub(super) status: RequestStatus,
 }
@@ -34,6 +40,8 @@ impl<B: PageBackend> RequestState<B> {
 
     /// Unmap each mapping. Recovered pages return to the pool;
     /// mappings that fail to unmap are kept in `cleanup_mappings`.
+    // the lengths stay the same
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Mapping>))]
     pub(super) fn unmap_all(
         &mut self,
         backend: &mut B,
@@ -49,6 +57,12 @@ impl<B: PageBackend> RequestState<B> {
             }
         }
     }
+
+    // the lengths stay the same
+    // trusted: Flux cannot yet show that `offset += page_size` does not overflow
+    #[trusted]
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Page>)
+        -> Result<Vec<B::Mapping>, CacheError>)]
     pub(super) fn map_pages(
         &mut self,
         backend: &mut B,
@@ -74,6 +88,10 @@ impl<B: PageBackend> RequestState<B> {
         }
         Ok(new_mappings)
     }
+
+    // the lengths stay the same
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Mapping>)
+        -> Result<Vec<B::Mapping>, CacheError>)]
     pub(super) fn initialize_mappings(
         &mut self,
         backend: &mut B,
@@ -109,5 +127,39 @@ impl<B: PageBackend> RequestState<B> {
             return Err(CacheError::Backend(error));
         }
         Ok(mappings)
+    }
+
+    // valid and reserved stay the same
+    // on success prepared is raised to target_bytes if it was below it
+    // otherwise prepared is unchanged
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, target_bytes: usize)
+        -> Result<(), CacheError>[#ok]
+        ensures self: RequestState<B>[v, if ok && p < target_bytes { target_bytes } else { p }, r])]
+    pub(super) fn prepare(
+        &mut self,
+        backend: &mut B,
+        pool: &mut PagePool<B>,
+        target_bytes: usize,
+    ) -> Result<(), CacheError> {
+        let prepared = self.lengths.prepared();
+        if !target_bytes.is_multiple_of(backend.page_bytes())
+            || target_bytes > self.lengths.reserved()
+        {
+            return Err(CacheError::InvalidTarget);
+        }
+        if target_bytes <= prepared {
+            return Ok(());
+        }
+        let additional_bytes = target_bytes - prepared;
+        let additional_pages = additional_bytes / backend.page_bytes();
+        let pages = pool.acquire(backend, additional_pages)?;
+
+        let new_mappings = self.map_pages(backend, pool, pages)?;
+        let new_mappings = self.initialize_mappings(backend, pool, new_mappings)?;
+        self.mappings.extend(new_mappings);
+        self.lengths
+            .add_prepared(additional_bytes)
+            .expect("validated target cannot exceed reserved capacity");
+        Ok(())
     }
 }

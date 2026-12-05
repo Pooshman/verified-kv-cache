@@ -45,7 +45,7 @@ The manager keeps three byte counts for each request, and they always satisfy `v
 
 ## Layout
 
-- [`src/cache/lengths.rs`](src/cache/lengths.rs): the `Lengths` model for valid, prepared, and reserved bytes, with its Flux contracts. Check it with `cargo flux` (Linux, with Flux installed).
+- [`src/cache/lengths.rs`](src/cache/lengths.rs): the `Lengths` model for valid, prepared, and reserved bytes, with its Flux contracts.
 - [`src/cache/manager.rs`](src/cache/manager.rs) and [`src/cache/manager/`](src/cache/manager): the cache manager, with one file per stage of a request's life.
 - [`src/backend/mod.rs`](src/backend/mod.rs): `PageBackend`, what the manager needs from a GPU.
 - [`src/backend/mock.rs`](src/backend/mock.rs): a CPU backend with failure injection, for tests.
@@ -62,6 +62,8 @@ cargo clippy --features cuda --all-targets -- -D warnings
 ```
 
 The last line builds the CUDA backend and its tests. It does not need a GPU.
+
+Flux checks `src/cache/lengths.rs`, `src/cache/manager/prepare.rs` and `src/cache/manager/request.rs`. Run it with `cargo flux` (Linux, with Flux installed).
 
 On an NVIDIA GPU with a CUDA driver, run the GPU tests with:
 

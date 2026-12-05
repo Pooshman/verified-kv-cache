@@ -36,6 +36,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-core"
+version = "0.1.0"
+source = "git+https://github.com/flux-rs/flux.git?rev=1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4#1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4"
+dependencies = [
+ "flux-attrs",
+]
+
+[[package]]
 name = "flux-rs"
 version = "0.1.0"
 source = "git+https://github.com/flux-rs/flux.git?rev=1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4#1b04d5e6f8247766cfb0f9c6040c2944eb9c87c4"
@@ -93,6 +101,7 @@ name = "verified-kv-cache"
 version = "0.1.0"
 dependencies = [
  "cudarc",
+ "flux-core",
  "flux-rs",
 ]
 

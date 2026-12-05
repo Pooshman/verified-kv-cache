@@ -34,6 +34,8 @@
 #![allow(unexpected_cfgs)]
 #![cfg_attr(flux, feature(step_trait))]
 
+extern crate flux_core;
+
 #[forbid(unsafe_code)]
 pub mod backend;
 #[forbid(unsafe_code)]

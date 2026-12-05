@@ -1,3 +1,5 @@
+use flux_rs::attrs::spec;
+
 pub mod mock;
 
 /// Why a backend operation failed.
@@ -64,9 +66,11 @@ pub trait PageBackend {
 
     /// Returns the size of one physical page in bytes.
     ///
-    /// The value must not change for the lifetime of the backend.
+    /// The value is greater than zero and must not change for the lifetime
+    /// of the backend.
     ///
     /// Reservation sizes and mapping offsets are multiples of this size.
+    #[spec(fn(&Self) -> usize{bytes: bytes > 0})]
     fn page_bytes(&self) -> usize;
 
     /// Reserves a virtual address range of `bytes` bytes.
