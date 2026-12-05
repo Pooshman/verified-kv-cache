@@ -21,7 +21,6 @@ check_overflow = "strict"
 scrape_quals = true
 include = [
     "src/cache/lengths.rs",
-    "src/cache/manager/prepare.rs",
     "src/cache/manager/request.rs",
 ]
 
