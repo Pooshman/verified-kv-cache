@@ -33,9 +33,11 @@ impl Lengths {
         }
     }
 
-    // valid and reserved stay the same, prepared never shrinks
-    #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>
-        ensures self: Lengths{l: l.v == v && p <= l.p && l.r == r})]
+    // ok exactly when bytes fits in what is left of reserved
+    // then prepared grows by bytes, otherwise nothing changes
+    #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>[#ok]
+        ensures ok == (bytes <= r - p),
+                self: Lengths[v, if ok { p + bytes } else { p }, r])]
     pub(crate) fn add_prepared(&mut self, bytes: usize) -> Result<(), LengthError> {
         if bytes > usize::MAX - self.prepared {
             return Err(LengthError::Overflow);
