@@ -13,7 +13,7 @@ mod request;
 #[cfg(test)]
 mod tests;
 pub use access::KvView;
-use request::{RequestState, RequestStatus};
+use request::RequestState;
 
 /// Identifies one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
