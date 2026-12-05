@@ -82,9 +82,7 @@ impl<B: PageBackend> CacheManager<B> {
         self.ensure_running()?;
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
         request.ensure_usable()?;
-        self.backend.wait()?;
-        request.lengths.record_completed_prefix(bytes)?;
-        Ok(())
+        request.commit(&mut self.backend, bytes)
     }
 
     /// Copies `data` from the host to the end of the valid bytes and commits it.
@@ -92,18 +90,7 @@ impl<B: PageBackend> CacheManager<B> {
         self.ensure_running()?;
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
         request.ensure_usable()?;
-        let offset = request.lengths.valid();
-        let Some(end) = offset.checked_add(data.len()) else {
-            return Err(CacheError::Length(LengthError::Overflow));
-        };
-        if end > request.lengths.prepared() {
-            return Err(CacheError::Length(LengthError::ExceedsPrepared));
-        }
-        self.backend
-            .write_bytes(&request.reservation, offset, data)?;
-        self.backend.wait()?;
-        request.lengths.record_completed_prefix(end)?;
-        Ok(())
+        request.write(&mut self.backend, data)
     }
 
     /// Copies `length` valid bytes back to the host, starting at `offset`.
@@ -116,16 +103,6 @@ impl<B: PageBackend> CacheManager<B> {
         self.ensure_running()?;
         let request = Self::find_request(&self.requests, request_id)?;
         request.ensure_usable()?;
-        let Some(end) = offset.checked_add(length) else {
-            return Err(CacheError::Length(LengthError::Overflow));
-        };
-        if end > request.lengths.valid() {
-            return Err(CacheError::Length(LengthError::ExceedsValid));
-        }
-        let bytes = self
-            .backend
-            .read_bytes(&request.reservation, offset, length)?;
-        self.backend.wait()?;
-        Ok(bytes)
+        request.read(&mut self.backend, offset, length)
     }
 }

@@ -1,3 +1,4 @@
+use super::request::RequestStatus;
 use super::*;
 use crate::backend::BackendError::SynchronizationFailed;
 use crate::backend::mock::{MockBackend, MockOperation};

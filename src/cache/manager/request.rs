@@ -193,4 +193,98 @@ impl<B: PageBackend> RequestState<B> {
             .expect("validated target cannot exceed reserved capacity");
         Ok(())
     }
+
+    pub(super) fn retry_cleanup(
+        &mut self,
+        backend: &mut B,
+        pool: &mut PagePool<B>,
+    ) -> Result<(), CacheError> {
+        if self.cleanup_mappings.is_empty() {
+            return Ok(());
+        }
+
+        backend.wait()?;
+
+        let mappings = std::mem::take(&mut self.cleanup_mappings);
+
+        self.unmap_all(backend, pool, mappings);
+
+        if !self.cleanup_mappings.is_empty() {
+            return Err(CacheError::CleanupPending);
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn commit(&mut self, backend: &mut B, bytes: usize) -> Result<(), CacheError> {
+        backend.wait()?;
+        self.lengths.record_completed_prefix(bytes)?;
+        Ok(())
+    }
+
+    pub(super) fn write(&mut self, backend: &mut B, data: &[u8]) -> Result<(), CacheError> {
+        let offset = self.lengths.valid();
+        let Some(end) = offset.checked_add(data.len()) else {
+            return Err(CacheError::Length(LengthError::Overflow));
+        };
+        if end > self.lengths.prepared() {
+            return Err(CacheError::Length(LengthError::ExceedsPrepared));
+        }
+        backend.write_bytes(&self.reservation, offset, data)?;
+        backend.wait()?;
+        self.lengths.record_completed_prefix(end)?;
+        Ok(())
+    }
+
+    pub(super) fn read(
+        &self,
+        backend: &mut B,
+        offset: usize,
+        length: usize,
+    ) -> Result<Vec<u8>, CacheError> {
+        let Some(end) = offset.checked_add(length) else {
+            return Err(CacheError::Length(LengthError::Overflow));
+        };
+        if end > self.lengths.valid() {
+            return Err(CacheError::Length(LengthError::ExceedsValid));
+        }
+        let bytes = backend.read_bytes(&self.reservation, offset, length)?;
+        backend.wait()?;
+        Ok(bytes)
+    }
+
+    /// Mark the request as releasing and unmap all of its pages.
+    /// Mappings that fail to unmap are kept in `cleanup_mappings`.
+    pub(super) fn release_pages(
+        &mut self,
+        backend: &mut B,
+        pool: &mut PagePool<B>,
+    ) -> Result<(), CacheError> {
+        self.status = RequestStatus::Releasing;
+        backend.wait()?;
+
+        let mut mappings = std::mem::take(&mut self.mappings);
+        mappings.append(&mut self.cleanup_mappings);
+
+        self.unmap_all(backend, pool, mappings);
+
+        if !self.cleanup_mappings.is_empty() {
+            return Err(CacheError::CleanupPending);
+        }
+        Ok(())
+    }
+
+    /// Free the reservation. On failure the request is handed back.
+    pub(super) fn free_reservation(self, backend: &mut B) -> Result<(), (Self, BackendError)> {
+        match backend.free(self.reservation) {
+            Ok(()) => Ok(()),
+            Err((reservation, error)) => Err((
+                RequestState {
+                    reservation,
+                    ..self
+                },
+                error,
+            )),
+        }
+    }
 }

@@ -21,32 +21,16 @@ impl<B: PageBackend> CacheManager<B> {
     /// On failure the request stays, and the call can be repeated.
     pub fn release_request(&mut self, request_id: RequestId) -> Result<(), CacheError> {
         let request = Self::find_request_mut(&mut self.requests, request_id)?;
-        request.status = RequestStatus::Releasing;
-        self.backend.wait()?;
+        request.release_pages(&mut self.backend, &mut self.pool)?;
 
-        let mut mappings = std::mem::take(&mut request.mappings);
-        mappings.append(&mut request.cleanup_mappings);
-
-        request.unmap_all(&mut self.backend, &mut self.pool, mappings);
-
-        if !request.cleanup_mappings.is_empty() {
-            return Err(CacheError::CleanupPending);
-        }
         let request = self
             .requests
             .remove(&request_id)
             .expect("request was found above");
-        match self.backend.free(request.reservation) {
+        match request.free_reservation(&mut self.backend) {
             Ok(()) => Ok(()),
-            Err((reservation, error)) => {
-                self.requests.insert(
-                    request_id,
-                    RequestState {
-                        reservation,
-                        ..request
-                    },
-                );
-
+            Err((request, error)) => {
+                self.requests.insert(request_id, request);
                 Err(CacheError::Backend(error))
             }
         }
