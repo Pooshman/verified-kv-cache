@@ -35,7 +35,7 @@ impl Lengths {
     #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>[#ok]
         ensures ok == (bytes <= r - p),
                 self: Lengths[v, if ok { p + bytes } else { p }, r])]
-    pub(crate) fn add_prepared(&mut self, bytes: usize) -> Result<(), LengthError> {
+    pub(super) fn add_prepared(&mut self, bytes: usize) -> Result<(), LengthError> {
         if bytes > usize::MAX - self.prepared {
             return Err(LengthError::Overflow);
         }
@@ -52,7 +52,7 @@ impl Lengths {
     #[spec(fn(self: &strg Lengths[@v, @p, @r], bytes: usize) -> Result<(), LengthError>[#ok]
         ensures ok == (v <= bytes && bytes <= p),
                 self: Lengths[if ok { bytes } else { v }, p, r])]
-    pub(crate) fn record_completed_prefix(&mut self, bytes: usize) -> Result<(), LengthError> {
+    pub(super) fn record_completed_prefix(&mut self, bytes: usize) -> Result<(), LengthError> {
         if bytes < self.valid {
             return Err(LengthError::ShrinksValid);
         }
