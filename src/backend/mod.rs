@@ -38,9 +38,11 @@ pub use error::BackendError;
 /// A failed `wait` does not establish synchronization.
 // reserved(reservation): the number of bytes the reservation covers
 // mapped_at(mapping, offset): the mapping sits at offset in its reservation
+// accessible(mapping): set_access succeeded on the mapping
 // cleared(mapping): clear succeeded on the mapping
 #[assoc(fn reserved(reservation: Self::Reservation) -> int)]
 #[assoc(fn mapped_at(mapping: Self::Mapping, offset: int) -> bool)]
+#[assoc(fn accessible(mapping: Self::Mapping) -> bool)]
 #[assoc(fn cleared(mapping: Self::Mapping) -> bool)]
 pub trait PageBackend {
     type Reservation;
@@ -123,6 +125,9 @@ pub trait PageBackend {
     /// Must complete synchronously.
     ///
     /// On failure, the mapping remains valid and can be unmapped.
+    // on success the mapping is accessible
+    #[spec(fn(&mut Self, &Self::Mapping[@m]) -> Result<(), BackendError>[#ok]
+        ensures ok => Self::accessible(m))]
     fn set_access(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError>;
 
     /// Clears the physical page associated with the mapping.
@@ -132,8 +137,10 @@ pub trait PageBackend {
     /// A successful call does not guarantee completion.
     /// The caller must call `wait()` before relying on cleared data
     /// or attempting to reclaim the mapping.
+    // requires the mapping to be accessible
     // on success the mapping is cleared
     #[spec(fn(&mut Self, &Self::Mapping[@m]) -> Result<(), BackendError>[#ok]
+        requires Self::accessible(m)
         ensures ok => Self::cleared(m))]
     fn clear(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError>;
 
