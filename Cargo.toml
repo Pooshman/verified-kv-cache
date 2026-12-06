@@ -19,12 +19,7 @@ flux-rs = { git = "https://github.com/flux-rs/flux.git", rev = "1b04d5e6f8247766
 enabled = true
 check_overflow = "strict"
 scrape_quals = true
-include = [
-    "src/cache/request/lengths/error.rs",
-    "src/cache/request/lengths/mod.rs",
-    "src/cache/request/mod.rs",
-    "src/cache/request/view.rs",
-]
+include = ["src/cache/**/*.rs"]
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
