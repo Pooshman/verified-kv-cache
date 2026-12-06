@@ -1,0 +1,409 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+
+\usepackage[mono=true,ttscale=0.86]{libertine}
+\usepackage[libertine]{newtxmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric}
+
+\definecolor{ucsdnavy}{HTML}{182B49}
+\definecolor{ucsdblue}{HTML}{00629B}
+\definecolor{ucsdgold}{HTML}{C69214}
+\definecolor{slate}{HTML}{4A5568}
+\definecolor{tint}{HTML}{F4F6F9}
+\definecolor{rustred}{HTML}{B83B2A}
+\definecolor{fluxteal}{HTML}{0E7490}
+\definecolor{okgreen}{HTML}{1E6F50}
+
+\setbeamercolor{frametitle}{fg=ucsdnavy,bg=white}
+\setbeamercolor{title}{fg=ucsdnavy}
+\setbeamercolor{subtitle}{fg=ucsdblue}
+\setbeamercolor{author}{fg=black}
+\setbeamercolor{date}{fg=slate}
+\setbeamercolor{structure}{fg=ucsdnavy}
+\setbeamercolor{itemize item}{fg=ucsdblue}
+\setbeamercolor{itemize subitem}{fg=slate}
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{4pt}
+  \insertframetitle\par
+  \vspace*{-3pt}
+  {\color{ucsdnavy!25}\rule{\linewidth}{0.7pt}}
+  \vspace*{-2pt}
+}
+\setbeamertemplate{footline}{%
+  \leavevmode%
+  \hbox{%
+    \begin{beamercolorbox}[wd=.75\paperwidth,ht=2.4ex,dp=1ex,leftskip=1.2em]{date}%
+      \scriptsize\color{slate}CSE 291Y (Fall 2026) $\cdot$ Purush Ram \& Abdulaziz Aldhalaan $\cdot$ \texttt{verified-kv-cache}%
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.25\paperwidth,ht=2.4ex,dp=1ex,rightskip=1.2em]{date}%
+      \hfill\scriptsize\color{slate}\insertframenumber{} / \inserttotalframenumber%
+    \end{beamercolorbox}%
+  }%
+}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{tint},
+  frame=single,
+  rulecolor=\color{ucsdnavy!25},
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=2pt,
+  belowskip=2pt,
+  columns=flexible,
+  keepspaces=true,
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\pill}[2]{\colorbox{#1!12}{\textcolor{#1}{\textbf{\scriptsize #2}}}}
+
+\begin{document}
+
+% =========================================================================
+% SLIDE 1: Title
+% =========================================================================
+\begin{frame}[plain]
+\vspace*{0.8cm}
+{\color{ucsdnavy}\fontsize{21}{25}\selectfont\bfseries A Verified KV-Cache Manager in Rust}\\[6pt]
+{\color{ucsdblue}\fontsize{12}{15}\selectfont Rust Ownership and Flux Refinements Down to the CUDA VMM Boundary}\\[14pt]
+{\normalsize \textbf{Purush Ram} and \textbf{Abdulaziz Aldhalaan}}\\[2pt]
+{\small\color{slate}CSE 291Y: Secure Systems in Rust $\cdot$ UC San Diego $\cdot$ December 10, 2026}
+
+\vspace{0.7cm}
+\begin{center}
+\begin{tikzpicture}[
+  box/.style={draw=ucsdnavy!70, rounded corners=3pt, fill=tint, minimum height=1.05cm, align=center, font=\footnotesize},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, color=ucsdnavy}
+]
+  \node[box, minimum width=3.1cm] (eng) {\textbf{LLM Engine}\\\scriptsize continuous batching};
+  \node[box, minimum width=4.8cm, right=0.8cm of eng, fill=ucsdblue!8, draw=ucsdblue] (mgr) {\textbf{Safe Rust + Flux \code{CacheManager}}\\\scriptsize \code{87} fns $\cdot$ \code{93} constraints $\cdot$ \code{1.2\,s} $\cdot$ \code{0 \#[trusted]}};
+  \node[box, minimum width=3.6cm, right=0.8cm of mgr, fill=rustred!8, draw=rustred!75] (vmm) {\textbf{\code{src/vmm.rs} (206 LOC)}\\\scriptsize sole \code{unsafe} $\to$ RTX 4060};
+  \draw[arr] (eng) -- (mgr);
+  \draw[arr] (mgr) -- (vmm);
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.35cm}
+\noindent\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\centering\small\color{ucsdnavy}\textbf{Idea:} Use Rust ownership for exclusive page handles and Flux refinements for linear bounds and backend protocol order over a 206-line CUDA wrapper.}}
+\end{frame}
+
+% =========================================================================
+% SLIDE 2: Why CUDA VMM Fails Silently
+% =========================================================================
+\begin{frame}{Why CUDA VMM Needs Host-Side Verification}
+\begin{columns}[T,onlytextwidth]
+\column{0.58\textwidth}
+\textbf{\color{ucsdnavy}Three Hazards Reproduced on RTX 4060 (\code{595.71.05}, 2\,MiB pages)}
+\vspace{4pt}
+\begin{enumerate}
+  \setlength{\itemsep}{6pt}
+  \item \textbf{100\% Stale-Byte Leak:} Raw \code{cuMemUnmap} $\to$ \code{cuMemMap} across distinct VAs leaked \textbf{2,097,152 / 2,097,152 bytes} of Tenant~$A$'s payload.
+  \item \textbf{Unchecked Aliasing \& Missing Access:} \code{cuMemMap} lets one handle be mapped twice; skipping \code{cuMemSetAccess} fails DMA (\code{INVALID\_VALUE}) and faults GPU kernels (\code{ILLEGAL\_ADDRESS}, code 700).
+  \item \textbf{In-Flight Unmap Race:} Unmapping during an active PTX write returns \code{CUDA\_SUCCESS} (19--50\,$\mu$s), then crashes the kernel on sync ($\sim$66\,ms).
+\end{enumerate}
+
+\column{0.38\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+  \textbf{\color{ucsdnavy}Real-World Production Bugs}\\[4pt]
+  \footnotesize
+  \textbf{Host VMM / allocator bugs (we prevent):}
+  \begin{itemize}
+    \setlength{\itemsep}{2pt}
+    \item \code{vLLM \#28714}, \code{\#45520}: premature unmap during in-flight decode
+    \item \code{vLLM \#36651}: double-free across sleep/wake cycles
+  \end{itemize}
+  \vspace{4pt}
+  \textbf{VRAM zeroing motivation:}
+  \begin{itemize}
+    \setlength{\itemsep}{2pt}
+    \item \emph{LeftoverLocals} (unscrubbed GPU memory)
+    \item \code{CVE-2026-53923} (kernel bug in TCB; shows risk of uninitialized VRAM)
+  \end{itemize}
+}}
+\end{columns}
+\end{frame}
+
+% =========================================================================
+% SLIDE 3: Architecture & TCB
+% =========================================================================
+\begin{frame}{Architecture, 206-LOC TCB, and Single-Context Trade-Off}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\centering
+\vspace{4pt}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  page/.style={draw, minimum width=0.52cm, minimum height=0.42cm, inner sep=0pt, font=\scriptsize},
+  free/.style={page, fill=black!7, text=black!65},
+  reca/.style={page, fill=ucsdblue!15},
+  recb/.style={page, fill=ucsdgold!25},
+  >=Stealth
+]
+  \node[reca, minimum width=1.65cm] (ma) at (1.1, 2.35) {A: 3 pages};
+  \node[recb, minimum width=1.25cm] (mb) at (3.65, 2.35) {B: 2 pages};
+  \node[left=0.2cm of ma, align=right, font=\tiny\itshape] {manager\\record};
+
+  \node[reca] (va0) at (0.55, 1.38) {$a_0$};
+  \node[reca, right=0pt of va0] (va1) {$a_1$};
+  \node[reca, right=0pt of va1] (va2) {$a_2$};
+  \node[page, dashed, draw=black!35, right=0pt of va2] {};
+  \node[recb] (vb0) at (3.35, 1.38) {$b_0$};
+  \node[recb, right=0pt of vb0] (vb1) {$b_1$};
+  \node[page, dashed, draw=black!35, right=0pt of vb1] {};
+  \node[left=0.2cm of va0, font=\tiny\itshape] {virtual};
+
+  \draw[dashed, thick, color=rustred] (-0.5, 0.72) -- (5.05, 0.72);
+
+  \node[reca] (p0) at (0.45, 0) {A};
+  \node[free, right=0pt of p0] (p1) {free};
+  \node[reca, right=0pt of p1] (p2) {A};
+  \node[reca, right=0pt of p2] (p3) {A};
+  \node[recb, right=0pt of p3] (p4) {B};
+  \node[free, right=0pt of p4] (p5) {free};
+  \node[recb, right=0pt of p5] (p6) {B};
+  \node[left=0.18cm of p0, align=right, font=\tiny\itshape] {physical\\2\,MiB};
+
+  \draw[->] (va0.south) -- (p0.north);
+  \draw[->] (va1.south) -- (p2.north);
+  \draw[->] (va2.south) -- (p3.north);
+  \draw[->] (vb0.south) -- (p4.north);
+  \draw[->] (vb1.south) -- (p6.north);
+  \node[font=\tiny\bfseries, color=rustred, fill=white, inner sep=1pt] at (2.45, 0.72) {206-LOC \code{src/vmm.rs} TCB boundary};
+\end{tikzpicture}
+
+\vspace{6pt}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{ucsdnavy}Why 1 CUDA Context (vs.\ \code{CR3}/MIG)?}
+  Tenants send \emph{data} (tokens), not GPU code; separate contexts break continuous batching; MIG caps at 7 static slices (absent on RTX 4060).
+}}
+
+\column{0.49\textwidth}
+\scriptsize
+\textbf{\color{ucsdnavy}Trusted Computing Base}
+\vspace{3pt}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Component} & \textbf{Status \& Scope} \\
+\midrule
+\code{src/cache/, backend/} & \pill{okgreen}{VERIFIED} \code{\#[forbid(unsafe\_code)]}; 136 unit + 4 doctests; whole-cache Flux \\
+\code{src/vmm.rs} & \pill{rustred}{TRUSTED} \textbf{206 prod LOC} (164 SLOC, 14 \code{unsafe} blocks) wrapping \code{cuMem*} \\
+NVIDIA Driver / MMU & \pill{rustred}{TRUSTED} Disjoint VAs, sync \code{cuMemUnmap} TLB shootdown \\
+Attention Kernel & \pill{rustred}{TRUSTED} Stays within \code{KvView<'a>} slice (no per-req HW prot) \\
+\code{rustc}, Flux, Z3 & \pill{rustred}{TRUSTED} Standard compiler/SMT stack \\
+\bottomrule
+\end{tabularx}
+\end{columns}
+\end{frame}
+
+% =========================================================================
+% SLIDE 4: Page Lifecycle: Rust Ownership + Flux Contracts
+% =========================================================================
+\begin{frame}{Page Lifecycle: Rust Ownership, Scoped Views \& Quarantine}
+\begin{center}
+\begin{tikzpicture}[
+  node distance=0.85cm and 1.15cm,
+  state/.style={draw=ucsdnavy!75, rounded corners=3pt, fill=tint, font=\scriptsize, align=center, minimum height=0.84cm, minimum width=2.15cm},
+  fstate/.style={draw=fluxteal!85, rounded corners=3pt, fill=fluxteal!8, font=\scriptsize, align=center, minimum height=0.84cm, minimum width=2.25cm},
+  err/.style={draw=rustred!75, dashed, rounded corners=3pt, fill=rustred!6, font=\scriptsize, align=center, minimum height=0.72cm, minimum width=2.4cm},
+  arr/.style={-{Stealth[length=2mm]}, thick, color=ucsdnavy},
+  farr/.style={-{Stealth[length=2mm]}, thick, color=fluxteal},
+  earr/.style={-{Stealth[length=1.8mm]}, dashed, color=rustred!85}
+]
+  \node[state] (page) {\textbf{\code{Page}}\\(owned, non-\code{Copy})};
+  \node[fstate, right=0.95cm of page] (mapped) {\textbf{\code{Mapping}}\\\code{mapped\_at(m,e)}};
+  \node[fstate, right=1.35cm of mapped] (cleared) {\textbf{\code{Mapping}}\\\code{cleared(m)}};
+  \node[state, right=1.15cm of cleared, fill=okgreen!10, draw=okgreen] (view) {\textbf{\code{KvView<'a>}}\\\code{idle(b)}, \code{\&self}};
+
+  \node[err, below=0.85cm of page] (quar) {\textbf{\code{pool.quarantined}}\\(never reused)};
+  \node[err, below=0.85cm of mapped, xshift=0.95cm] (clean) {\textbf{\code{cleanup\_mappings}}\\(\code{retry\_cleanup})};
+
+  \draw[arr] (page) -- node[above, font=\scriptsize] {\code{map}} (mapped);
+  \draw[farr] (mapped) -- node[above, yshift=2pt, font=\scriptsize, align=center] {\code{set\_access}\\\code{+ clear}} (cleared);
+  \draw[farr] (cleared) -- node[above, font=\scriptsize] {\code{wait()}} (view);
+
+  \draw[earr] (page) -- node[left, font=\tiny] {release err} (quar);
+  \draw[earr] (mapped) -- node[right, font=\tiny] {err} (clean);
+  \draw[earr] (cleared) -- node[right, font=\tiny] {err} (clean);
+  \draw[farr] (view.south) -- ++(0,-2.15) -| ([xshift=-0.45cm]quar.west) |- (page.west);
+  \node[font=\scriptsize, color=fluxteal, fill=white, inner sep=1.5pt] at ([yshift=-2.15cm]mapped.south east) {\code{wait()} [\code{idle(b)}] \code{+ unmap}};
+\end{tikzpicture}
+\end{center}
+
+\vspace{4pt}
+\footnotesize
+\begin{itemize}
+  \setlength{\itemsep}{3pt}
+  \item \textbf{Exclusive Page Ownership (Rust):} Moving \code{Page} into \code{map()} rejects double-mapping at compile time (\code{E0382}).
+  \item \textbf{Protocol Order \& Scrubbing (Flux \code{\#[assoc]}):} Skipping \code{set\_access()}, \code{clear()}, or \code{wait()} fails Flux (\code{E0999}). Live RTX 4060 reuse: \textbf{0 / 2,097,152 non-zero bytes}.
+  \item \textbf{Scoped Views (\emph{Omniglot}) \& Quarantine:} \code{KvView<'a>} borrows \code{\&self} $\implies$ blocks \code{release\_request} (\code{E0502}); opaque \code{u64} avoids Tree Borrows UB; failed \code{wait()}/\code{release()} quarantine with \textbf{0 leaks}.
+\end{itemize}
+\end{frame}
+
+% =========================================================================
+% SLIDE 5: Flux Refinement Types & Backend Contracts
+% =========================================================================
+\begin{frame}[fragile]{Flux: Linear Byte Offsets \& Associated Backend Contracts}
+\begin{columns}[T,onlytextwidth]
+\column{0.52\textwidth}
+\begin{lstlisting}
+#[refined_by(v: int, p: int, r: int)]
+#[invariant(v <= p)] #[invariant(p <= r)]
+pub struct Lengths {
+    #[field(usize[v])] valid: usize,
+    #[field(usize[p])] prepared: usize,
+    #[field(usize[r])] reserved: usize,
+}
+
+#[assoc(fn reserved(r: Self::Reservation) -> int)]
+#[assoc(fn mapped_at(
+  m: Self::Mapping, off: int) -> bool)]
+#[assoc(fn accessible(m: Self::Mapping) -> bool)]
+#[assoc(fn cleared(m: Self::Mapping) -> bool)]
+#[assoc(fn idle(b: Self) -> bool)]
+pub trait PageBackend { ... }
+\end{lstlisting}
+
+\column{0.45\textwidth}
+\footnotesize
+\begin{itemize}
+  \setlength{\itemsep}{5pt}
+  \item \textbf{Linear SMT (\emph{TickTock}):} Step byte offsets linearly (\code{end + page\_size}), never non-linear \code{i * page\_size} $\implies$ fast \code{QF\_LIA}.
+  \item \textbf{Whole-Cache Coverage:} 27 cache + 10 trait contracts check all 9 modules in \code{src/cache/**/*.rs} under \code{check\_overflow = "strict"} (using \code{\&strg B} for \code{idle(b)} and borrowed \code{cleared(m)}).
+  \item \textbf{Real Bug Caught:} Strict overflow checking caught a panic in \code{CacheManager::stats()} summing huge reservations (fixed via saturating \code{add\_capped}) and proved both \code{expect()} calls unreachable.
+\end{itemize}
+
+\vspace{3pt}
+\colorbox{fluxteal!10}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{fluxteal}Live Whole-Cache Flux (\code{d1df869}, Z3 4.15.3):}\\
+  \textbf{87} checked fns $\cdot$ \textbf{93} constraints $\cdot$ \textbf{0} explicit \code{\#[trusted]}\\
+  \textbf{0.158} spec:code SLOC (79 cache + 28 trait / 677)\\
+  \textbf{1.20--1.30\,s} Flux (\textbf{1.5--1.7\,s} warm \code{cargo-flux})
+}}
+\end{columns}
+\end{frame}
+
+% =========================================================================
+% SLIDE 6: Compile-Fail Bug-Injection Matrix
+% =========================================================================
+\begin{frame}{Planted-Bug Evaluation: 38/38 Static Catches \& Boundaries}
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}lcl>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Category} & \textbf{\#} & \textbf{Caught By} & \textbf{Planted Faults (\code{bug-injection/check.sh} + doctests)} \\
+\midrule
+Ownership / view & 2 & \pill{ucsdblue}{Rust (\code{rustc})} & Double-map \code{Page} (\code{E0382}); release w/ live \code{KvView} (\code{E0502}) \\
+\midrule
+Clearing protocol & 6 & \pill{fluxteal}{Flux (\code{cleared/acc})} & Skip \code{clear}, skip \code{set\_access}, double \code{set\_access}, uninit \code{push} \\
+Wait / sync order & 9 & \pill{fluxteal}{Flux (\code{idle})} & Skip \code{wait} on \code{unmap}, \code{commit}, \code{write}, \code{prepare}, \code{retry\_cleanup} \\
+Lengths \& pages & 12 & \pill{fluxteal}{Flux (\code{Lengths/Map})} & \code{prepare>r}, bad \code{map} offset, short batch, stale release lengths \\
+Read / write / ovf & 9 & \pill{fluxteal}{Flux (\code{E0999}/strict)} & \code{read>v}, \code{write>p}, wrong \code{commit}, uncapped \code{stats} sum \\
+\midrule
+Unproved bounds & 7 & \pill{ucsdgold}{7/7 Unit Tests} & Dropped page in \code{Vec}/pool, \code{HashMap} dispatch, non-linear \code{\% page}$^*$ \\
+Kernel / driver & 1 & \pill{rustred}{Not caught} & OOB inside CUDA kernel / \code{libcuda.so} (\textbf{TCB boundary}) \\
+\bottomrule
+\end{tabularx}
+
+\vspace{6pt}
+\raggedright\scriptsize\color{slate}
+$^*$CircleCI runs all 44 patches (\code{36} Flux, \code{1} Rust, \code{7} unproved) automatically; non-linear alignment (\code{is\_multiple\_of}) is runtime-checked, and \code{read\_bytes} is synchronous by trait contract.
+\end{frame}
+
+% =========================================================================
+% SLIDE 7: RTX 4060 TLB & Multi-Tenant Scaling
+% =========================================================================
+\begin{frame}{RTX 4060: Flat TLB Shootdowns \& 98\% Peak Bandwidth}
+\begin{center}
+\includegraphics[width=\textwidth,height=0.58\textheight,keepaspectratio]{tlb_scaling.pdf}
+\end{center}
+\vspace{-4pt}
+\begin{columns}[T,onlytextwidth]
+\column{0.32\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{ucsdnavy}Flat Hot-TLB Unmap:}\\
+  \textbf{8.61 $\to$ 8.97\,$\mu$s} p50 from 1 to 2,048 pages (4\,GiB / 16 tenants); no VA-split penalty (\code{8.7$\to$8.6\,$\mu$s}).
+}}
+\column{0.32\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{ucsdnavy}Where \code{prepare()} Spends Time:}\\
+  \code{cuMemSetAccess} (\textbf{33--36\,$\mu$s}), not 2\,MiB scrub (6.7--7.2\,$\mu$s), dominates ($<0.24\,\mu$s/tok amortized).
+}}
+\column{0.32\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{ucsdnavy}No GPU TLB Thrashing:}\\
+  Beyond 32\,MiB L2, PTX stream read holds flat \textbf{249--250\,GB/s} (98\% of 256\,GB/s GDDR6 peak) to 4\,GiB.
+}}
+\end{columns}
+\end{frame}
+
+% =========================================================================
+% SLIDE 8: Real Qwen2.5-0.5B vs PagedAttention & Microsoft vAttention
+% =========================================================================
+\begin{frame}{Qwen2.5-0.5B: PagedAttention vs.\ \code{vAttention} vs.\ Verified VMM}
+\begin{center}
+\includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{qwen_bench.pdf}
+\end{center}
+\vspace{-4pt}
+\begin{columns}[T,onlytextwidth]
+\column{0.32\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{rustred}100\% Leaks in Unscrubbed Pools:}\\
+  Unscrubbed Paged16 (882/882 blks) and \code{vattention} (1.55\,MB exact + \code{vattention.cu:148} UAF) leak prior KV bytes vs.\ \textbf{0/99 pages} in ours.
+}}
+\column{0.32\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{ucsdnavy}Zero-Copy Triton GQA Parity:}\\
+  \textbf{116 / 878 / 1,432\,tok/s} ($B\!=\!1/8/16$; \textbf{0.3--2.4\,ms} VMM ctrl vs.\ 14--19\,ms Paged16-scrub); \textbf{+4.8\,$\mu$s/2\,MiB} tax; lowest churn tail (\textbf{1.82\,ms} p99, \textbf{2.21\,ms} max).
+}}
+\column{0.32\textwidth}
+\colorbox{tint}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\scriptsize
+  \textbf{\color{ucsdnavy}Trade-Offs \& TCB Boundaries:}\\
+  Paged16 saves $5.3\times$ VRAM on 32-tok prompts (parity at $\ge$512 tok); closed driver/kernel TCB; eager Triton vs.\ CUDA-Graphed vLLM.
+}}
+\end{columns}
+\end{frame}
+
+% =========================================================================
+% SLIDE 9: Takeaways & Future Work
+% =========================================================================
+\begin{frame}{Takeaways \& Future Work}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\textbf{\color{ucsdnavy}What We Built (\code{verified-kv-cache})}
+\vspace{4pt}
+\small
+\begin{itemize}
+  \setlength{\itemsep}{6pt}
+  \item Rust ownership + whole-cache Flux (\textbf{87} fns, \textbf{93} constraints in \textbf{1.2\,s}, \textbf{38/38} static bugs caught in CI, \textbf{0} \code{\#[trusted]}) over a \textbf{206-LOC} CUDA VMM wrapper.
+  \item On RTX 4060 + \code{Qwen2.5-0.5B}: \textbf{0\% vs.\ 100\%} leak under churn, lowest tail (\textbf{1.82\,ms} p99, \textbf{2.21\,ms} max), \textbf{+4.8\,$\mu$s/2\,MiB} tax, and \textbf{1,432\,tok/s} at $B\!=\!16$.
+\end{itemize}
+
+\column{0.48\textwidth}
+\colorbox{ucsdnavy!7}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+  \textbf{\color{ucsdnavy}Next: Inside the GPU Driver}\\[5pt]
+  \small
+  \begin{itemize}
+    \setlength{\itemsep}{6pt}
+    \item Removing the closed driver from the TCB means verifying page tables, TLB invalidation, and DMA queues inside an open kernel driver.
+    \item Next step: apply the same Rust + Flux method to Linux's Rust NVIDIA driver (\code{drivers/gpu/nova-core/}) on RTX 4060 hardware.
+  \end{itemize}
+}}
+\end{columns}
+
+\vspace{0.6cm}
+\begin{center}
+{\large\bfseries\color{ucsdnavy}Questions?}
+\end{center}
+\end{frame}
+
+\end{document}

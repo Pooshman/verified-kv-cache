@@ -1,0 +1,426 @@
+\documentclass[sigconf,nonacm,10pt]{acmart}
+\settopmatter{printacmref=false, printccs=false, printfolios=true}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\title{A Verified KV-Cache Manager in Rust}
+\subtitle{CSE 291Y Final Project Report, Fall 2026}
+\author{Purush Ram}
+\affiliation{\institution{UC San Diego}\country{USA}}
+\author{Abdulaziz Aldhalaan}
+\affiliation{\institution{UC San Diego}\country{USA}}
+\date{December 10, 2026}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing,positioning}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+
+\definecolor{codebg}{HTML}{F8FAFC}
+\definecolor{codeborder}{HTML}{CBD5E1}
+\definecolor{fluxteal}{HTML}{0E7490}
+\definecolor{rustblue}{HTML}{00629B}
+\newcommand{\code}[1]{\texttt{\footnotesize #1}}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeborder},
+  columns=fullflexible,
+  keepspaces=true,
+  aboveskip=3pt,
+  belowskip=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  breaklines=true
+}
+
+\setlength{\textfloatsep}{5pt plus 1.5pt minus 1.5pt}
+\setlength{\floatsep}{4pt plus 1.5pt minus 1.5pt}
+\setlength{\intextsep}{4pt plus 1.5pt minus 1.5pt}
+\captionsetup[figure]{justification=raggedright,singlelinecheck=false,skip=4pt}
+\captionsetup[table]{justification=raggedright,singlelinecheck=false,skip=3pt}
+\brokenpenalty=100
+\emergencystretch=1.5em
+
+\newlength{\titleblockshift}
+\setlength{\titleblockshift}{18pt}
+\makeatletter
+\AddToHook{cmd/@typeset@author@bx/before}{\setlength{\author@bx@wd}{13em}}
+\AddToHook{cmd/@printtopmatter/before}{%
+  \setbox\mktitle@bx=\vbox{\kern-\titleblockshift\unvbox\mktitle@bx\kern\titleblockshift}%
+}
+\makeatother
+
+\begin{document}
+
+\begin{abstract}
+Multi-tenant LLM serving shares one GPU across concurrent requests, making the host KV-cache manager responsible for page ownership, zeroing on reuse, and slice bounds. Probing an NVIDIA RTX~4060 shows that both vLLM-style PagedAttention (16-token blocks) and Microsoft vAttention (2\,MiB CUDA VMM) leak 100\% of a prior tenant's \code{Qwen2.5} KV bytes on recycled memory, while CUDA VMM permits handle aliasing and per-GPU access rights. We build \code{verified-kv-cache}, a Rust manager combining ownership and borrow-scoped views with Flux refinements and associated backend contracts over a 206-line CUDA wrapper (\code{src/vmm.rs}). Flux checks all 87 functions in \code{src/cache/} (93 constraints, 0.158 spec:code SLOC, 0 \code{\#[trusted]}) in 1.2--1.3\,s, rejecting 36/36 planted Flux faults in CI (38/38 with \code{rustc}) and catching a real overflow panic in \code{stats()}. On RTX~4060, \code{verified-kv-cache} adds +4.8\,$\mu$s/2\,MiB over vAttention, holds flat 8.6--9.0\,$\mu$s \code{cuMemUnmap} latency to 4\,GiB / 16 tenants, leaks 0\% under 48-request churn with the lowest tail (1.82\,ms p99, 2.21\,ms max), and with a zero-copy Triton pointer-table GQA kernel matches or beats PagedAttention and vAttention on \code{Qwen2.5-0.5B} decode (116 / 878 / 1,432\,tok/s at $B\!=\!1/8/16$).
+\end{abstract}
+
+\maketitle
+\pagestyle{plain}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+LLM serving engines run many user requests concurrently on a single GPU, storing per-token key and value tensors (the \emph{KV cache}) in VRAM. Because KV caches grow on every decode step and account for most dynamic GPU memory, bugs in the host-side KV-cache manager can alias two requests onto the same physical page, expose residual bytes from an earlier request, or unmap a page while a GPU kernel is still reading it.
+
+Production systems like vLLM~\cite{pagedattention} use \emph{PagedAttention}, dividing each KV cache into small software blocks indexed through a block table. \emph{vAttention}~\cite{vattention} takes a hardware-assisted approach: it reserves one contiguous virtual address range per request using CUDA's Virtual Memory Management (VMM) API (\code{cuMem*}) and maps 2\,MiB physical pages on demand, letting unmodified contiguous attention kernels run without software indirection.
+
+Host-side CUDA memory lifecycle code breaks easily in production: vLLM issues document illegal memory accesses from unmapping pages during in-flight decode and double-frees across sleep/wake cycles~\cite{vllm28714,vllm36651,vllm45520}. Residual GPU memory also leaks tenant data: LeftoverLocals~\cite{leftoverlocals} recovered cross-tenant LLM responses from unscrubbed GPU local memory, and CVE-2026-53923~\cite{cve} left VRAM buffers uninitialized via integer truncation in \code{gguf\_kernel.cu} (kernel bugs remain in our TCB, but show the impact of uninitialized VRAM).
+
+To see what CUDA's VMM API actually enforces, we probed it on an NVIDIA RTX~4060 (driver \code{595.71.05}, 2\,MiB page granularity) and confirmed three silent failure modes:
+\begin{enumerate}[leftmargin=1.25em, itemsep=0.5pt, topsep=1.5pt]
+  \item \textbf{No zeroing on reuse:} Unmapping a physical page from request~$A$ and mapping it into request~$B$ exposes 100\% of $A$'s bytes unless the manager clears the page first.
+  \item \textbf{Unchecked aliasing:} \code{cuMemMap} permits mapping the same physical handle into two virtual address ranges at once.
+  \item \textbf{Device-wide permissions:} \code{cuMemSetAccess} grants read/write access per GPU device, not per request, so hardware does not stop one request's kernel from reading another's mapped pages inside a shared CUDA context.
+\end{enumerate}
+
+Recent work in Vosti~\cite{vosti} verifies a PagedAttention block table in Verus~\cite{verus}, proving invariants over software block indices while delegating GPU allocation to trusted Python code. We instead verify a vAttention-style KV-cache manager down to the CUDA VMM FFI boundary (Figure~\ref{fig:mapping}). Following TickTock~\cite{ticktock} and Flux~\cite{flux}, we divide the work between Rust's type system and an SMT-backed refinement type checker: ordinary Rust ownership and lifetimes enforce exclusive page handles and safe view scoping, while Flux checks linear byte bounds, overflow safety, and the \code{PageBackend} protocol (\code{set\_access} $\to$ \code{clear} $\to$ \code{wait} $\to$ \code{unmap}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  cell/.style={draw, minimum width=7mm, minimum height=5.5mm, inner sep=0pt},
+  acell/.style={cell, fill=blue!12},
+  bcell/.style={cell, fill=orange!20},
+  unused/.style={cell, draw=black!35, dashed},
+  map/.style={-{Stealth[length=1.5mm]}, semithick},
+  lab/.style={anchor=east, font=\footnotesize\itshape, align=right},
+]
+\node[lab] at (-0.15,2.95) {manager\\record};
+\node[lab] at (-0.15,1.5) {virtual};
+\node[lab] at (-0.15,0) {physical\\pages};
+\node[draw, fill=blue!12, minimum height=5mm, anchor=west, font=\footnotesize] at (0,2.95) {A: 3 pages};
+\node[draw, fill=orange!20, minimum height=5mm, anchor=west, font=\footnotesize] at (3.1,2.95) {B: 2 pages};
+\draw[decorate, decoration={brace, amplitude=3pt}, thick] (0.0,1.83) -- (2.1,1.83)
+  node[midway, above=1.5pt, font=\footnotesize] {kernel reads (ptr, len)};
+\foreach \i in {0,1,2} \node[acell] (a\i) at (0.35+\i*0.7,1.5) {$a_{\i}$};
+\node[unused] at (0.35+3*0.7,1.5) {};
+\foreach \i in {0,1} \node[bcell] (b\i) at (3.45+\i*0.7,1.5) {$b_{\i}$};
+\node[unused] at (3.45+2*0.7,1.5) {};
+\node[acell] (p0) at (0.35,0) {A};
+\node[cell]  (p1) at (1.10,0) {\scriptsize free};
+\node[acell] (p2) at (1.85,0) {A};
+\node[acell] (p3) at (2.60,0) {A};
+\node[bcell] (p4) at (3.35,0) {B};
+\node[cell]  (p5) at (4.10,0) {\scriptsize free};
+\node[bcell] (p6) at (4.85,0) {B};
+\draw[map] (a0.south) -- (p0.north);
+\draw[map] (a1.south) -- (p2.north);
+\draw[map] (a2.south) -- (p3.north);
+\draw[map] (b0.south) -- (p4.north);
+\draw[map] (b1.south) -- (p6.north);
+\end{tikzpicture}
+\caption{Virtual-to-physical KV-cache layout. Each request owns a contiguous virtual reservation backed on demand by 2\,MiB physical pages. Rust ownership blocks double-mapping, and Flux proves the manager's recorded byte extents match its mapped, cleared pages.}
+\label{fig:mapping}
+\end{figure}
+
+\noindent\textbf{Contributions.}
+\begin{itemize}[leftmargin=1.15em, itemsep=0.3pt, topsep=1pt]
+  \item \textbf{Safe Rust manager over a 206-line CUDA boundary (\S\ref{sec:design}):} \code{\#[forbid(unsafe\_code)]} cache logic with affine handles, borrow-scoped views (\code{KvView<'a>}), and failure-safe quarantine over \code{src/vmm.rs} (206 prod LOC, 14 \code{unsafe} blocks).
+  \item \textbf{Whole-cache Flux verification (\S\ref{sec:flux}):} Associated trait contracts on \code{PageBackend} and linear offsets check 87 \code{src/cache/} functions (93 constraints, 0.158 spec:code SLOC, 0~\code{\#[trusted]}) in 1.2--1.3\,s.
+  \item \textbf{RTX~4060 evaluation (\S\ref{sec:eval}):} A 44-patch CI fault-injection suite plus borrow-checker doctests, live VMM hazard proofs, TLB scaling to 4\,GiB / 16 tenants, and unified Triton GQA \code{Qwen2.5-0.5B} benchmarks against PagedAttention (16-tok) and Microsoft vAttention.
+\end{itemize}
+
+% ============================================================================
+\section{Threat Model, TCB, and Single-Context Trade-Off}
+\label{sec:threat}
+
+\noindent\textbf{Threat model.} Concurrent tenants submit token streams (untrusted \emph{data}, not GPU binaries) to one serving process sharing a GPU. The host manager must never (1)~map one physical page into two requests, (2)~expose unscrubbed bytes from a recycled page, (3)~unmap pages before GPU work drains or while a view is live, or (4)~hand a kernel a slice past mapped, cleared, or committed bytes.
+
+\noindent\textbf{Trusted Computing Base.} Following WaVe~\cite{wave}, we isolate FFI calls behind a small wrapper (Table~\ref{tab:tcb}). All modules in \code{src/cache/}, \code{src/backend/}, and \code{src/id.rs} enforce \code{\#[forbid(unsafe\_code)]}; only \code{src/vmm.rs} (206 prod LOC, 164 SLOC, 14 documented \code{unsafe} blocks) wraps \code{cuMem*} behind \code{PageBackend}. We trust the NVIDIA driver and GPU MMU/TLB for disjoint reservations, faithful map/unmap, and synchronous TLB invalidation on \code{cuMemUnmap}. Because \code{cuMemSetAccess} is per-GPU, we also trust kernels to stay within \code{KvView<'a>}'s checked \code{(ptr, len)} (kernel OOB bugs like CVE-2026-53923 remain in the TCB).
+
+\begin{table}[t]
+\centering
+\caption{Trusted Computing Base (TCB). Only \texttt{src/vmm.rs} contains \texttt{unsafe} code (14 documented blocks).}
+\label{tab:tcb}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{} l l >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Component} & \textbf{Status} & \textbf{Scope / Assumption} \\
+\midrule
+\code{src/cache/}, \code{backend/} & \textbf{Verified} & \code{\#[forbid(unsafe\_code)]}; Rust ownership + Flux specs. \\
+\code{src/vmm.rs} & Trusted & 206 prod LOC (164 SLOC) \code{unsafe} \code{cuMem*} wrapper. \\
+NVIDIA Driver \& MMU & Trusted & Disjoint reserves, faithful map, sync TLB shootdown on unmap. \\
+Attention Kernel & Trusted & Stays within checked \code{KvView<'a>} bounds (no per-req HW prot). \\
+\code{rustc}, Flux, Z3 & Trusted & Standard compiler and SMT verification toolchain. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Why one CUDA context instead of separate contexts or MIG?} Single-address-space language isolation (Theseus~\cite{theseus}) trades hardware memory protection (Firecracker~\cite{firecracker}, Tock~\cite{tock}) for lower switching cost:
+(1)~\emph{Data-only tenants:} requests submit token IDs to one shared model, not untrusted code.
+(2)~\emph{Batching and MIG limits:} continuous batching fuses requests in one kernel launch (separate contexts break batching), while MIG caps at 7 static slices and is absent on RTX~4060.
+(3)~\emph{TLB reach:} one context avoids ASID pressure; packing all 24 K/V layers into one \code{VaReservation} cuts active TLB entries per tenant by $48\times$ (\S\ref{sec:eval-a1}).
+
+% ============================================================================
+\section{Design: Ownership, Scoped Views, and Failure Safety}
+\label{sec:design}
+
+\code{CacheManager<B: PageBackend>} runs identically over a deterministic CPU \code{MockBackend} (with fault injection for unit testing) and \code{VmmContext} (\code{src/vmm.rs}). Figure~\ref{fig:lifecycle} summarizes how Rust ownership and Flux backend predicates govern every physical page and mapping.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  state/.style={draw, rounded corners=2pt, fill=blue!7, minimum height=6.5mm, inner xsep=3.5pt, align=center},
+  fstate/.style={draw=fluxteal!85, rounded corners=2pt, fill=fluxteal!8, minimum height=6.5mm, inner xsep=3.5pt, align=center},
+  err/.style={draw, rounded corners=2pt, fill=orange!15, minimum height=6mm, inner xsep=3.5pt, align=center},
+  tr/.style={-{Stealth[length=1.4mm]}, semithick},
+  ftr/.style={-{Stealth[length=1.4mm]}, semithick, draw=fluxteal!90!black},
+  etr/.style={-{Stealth[length=1.4mm]}, semithick, dashed, draw=orange!75!black},
+]
+\node[state] (page) {\code{Page}\\(owned)};
+\node[fstate, right=10mm of page] (mapped) {\code{Mapping}\\\code{mapped\_at(m,e)}};
+\node[fstate, right=12mm of mapped] (cleared) {\code{Mapping}\\\code{cleared(m)}};
+\node[state, below=8.5mm of cleared] (ready) {\code{KvView<'a>}\\\code{idle(b)}, \code{\&self}};
+\node[err, below=8.5mm of mapped] (clean) {\code{cleanup\_mappings}\\(\code{retry\_cleanup})};
+\node[err, below=8.5mm of page] (quar) {\code{pool.quarantined}\\(never reused)};
+
+\draw[tr] (page) -- node[above, yshift=1pt]{\code{map}} (mapped);
+\draw[ftr] (mapped) -- node[above, align=center, yshift=1pt]{\code{set\_access}\\\code{+ clear}} (cleared);
+\draw[ftr] (cleared) -- node[right, xshift=1pt]{\code{wait()}} (ready);
+\draw[ftr] (ready.south) -- ++(0,-3.4mm) -- node[below, yshift=-0.5pt]{\code{wait()} [\code{idle(b)}] \code{+ unmap}} ([xshift=-3.5mm, yshift=-3.4mm]ready.south -| quar.west) |- (page.west);
+\draw[etr] (mapped) -- node[right, font=\tiny]{err} (clean);
+\draw[etr] (cleared.south west) -- node[above left, font=\tiny, pos=0.45]{err} (clean.north east);
+\draw[etr] (clean.north west) -- node[above right, font=\tiny, pos=0.45, yshift=1pt]{wait+unmap} (page.south east);
+\draw[etr] (page) -- node[left, font=\tiny]{release err} (quar);
+\end{tikzpicture}}
+\caption{Page lifecycle across Rust ownership (blue) and Flux \texttt{\#[assoc]} backend contracts (teal). Moving \texttt{Page} blocks double-mapping (\texttt{E0382}); borrowing \texttt{\&self} for \texttt{KvView<'a>} blocks release while live (\texttt{E0502}); Flux enforces \texttt{set\_access} $\to$ \texttt{clear} $\to$ \texttt{wait} $\to$ \texttt{unmap}.}
+\label{fig:lifecycle}
+\end{figure}
+
+\noindent\textbf{Exclusive page ownership.} \code{Page}, \code{Reservation}, and \code{Mapping} are non-\code{Copy}, non-\code{Clone} affine handles. Moving a \code{Page} into \code{map(\&res, offset, page)} transfers ownership into a \code{Mapping}, so double-mapping the same page fails Rust move checking (\code{E0382}) without runtime reference counts~\cite{cyclone}.
+
+\noindent\textbf{In-place scrubbing inside \code{prepare()}.} We zero recycled pages immediately after \code{map()} + \code{set\_access()} rather than inside \code{PagePool}, because \code{cuMemCreate} returns an opaque physical handle with no virtual address, whereas \code{cuMemsetD8\_v2} takes a mapped \code{CUdeviceptr}. Zeroing in place and draining with \code{wait()} (\code{cuCtxSynchronize}) before advancing \code{prepared} avoids a scratch-VA map/unmap round trip. Flux checks that \code{set\_access()}, \code{clear()}, and \code{wait()} all succeed before any mapping is exposed (\S\ref{sec:flux}).
+
+\noindent\textbf{Borrow-scoped zero-copy views (\code{KvView<'a>}).} Calling \code{view(\&self, req\_id)} returns a \code{KvView<'\_, B>} containing the reservation's opaque \code{CUdeviceptr} (\code{u64}) and \code{\&'a Lengths}. Borrowing \code{\&self} adopts Omniglot's lifetime discipline~\cite{omniglot}: Rust's borrow checker rejects \code{release\_request}, \code{prepare}, \code{commit}, or \code{shutdown} (\code{\&mut self}) while any view is alive (\code{E0502}). Returning an opaque \code{u64} instead of a CPU \code{\&mut [u8]} over VRAM also avoids Tree Borrows aliasing UB~\cite{treeborrows}.
+
+\noindent\textbf{Explicit fallible teardown and quarantine.} Because GPU teardown can fail, we forbid silent \code{Drop} reclamation (and never let \code{CudaSlice::drop} call \code{cuMemFree\_v2} on VMM ranges). Every consuming call returns its owned handle in \code{Err((handle, err))} on failure: mid-\code{prepare()} failures leave \code{prepared} unchanged and park created mappings in \code{cleanup\_mappings} until \code{wait()} and \code{retry\_cleanup()} succeed; failed \code{release()} calls quarantine pages in \code{pool.quarantined} so uncertain handles never re-enter \code{pool.free}.
+
+% ============================================================================
+\section{Verification in Flux}
+\label{sec:flux}
+
+Plain Rust checks handle ownership and borrow lifetimes, but cannot verify byte-offset arithmetic, overflow safety, or multi-step backend protocols on a single \code{Mapping} type. We verify those properties across the entire \code{src/cache/} tree using Flux~\cite{flux}, a liquid refinement type checker for Rust backed by Liquid Fixpoint and Z3.
+
+\noindent\textbf{Linear byte offsets \& \code{\#[assoc]} backend contracts.} Following TickTock~\cite{ticktock}, we keep every SMT query in linear integer arithmetic (\code{QF\_LIA}) by advancing byte offsets linearly (\code{end + page\_size}) rather than multiplying \code{i * page\_size}. Rather than wrapping \code{Mapping} in extra typestate structs, we attach five abstract predicates directly to \code{PageBackend} in \code{src/backend/mod.rs}:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+#[refined_by(v: int, p: int, r: int)]
+#[invariant(v <= p)] #[invariant(p <= r)]
+pub struct Lengths {
+  #[field(usize[v])] valid: usize, #[field(usize[p])] prepared: usize,
+  #[field(usize[r])] reserved: usize }
+
+#[assoc(fn reserved(r: Self::Reservation) -> int)]
+#[assoc(fn mapped_at(m: Self::Mapping, off: int) -> bool)]
+#[assoc(fn accessible(m: Self::Mapping) -> bool)]
+#[assoc(fn cleared(m: Self::Mapping) -> bool)]
+#[assoc(fn idle(b: Self) -> bool)]
+pub trait PageBackend {
+  #[spec(fn(&mut Self, &Self::Mapping[@m])
+    -> Result<(), BackendError>[#ok]
+    requires Self::accessible(m) ensures ok => Self::cleared(m))]
+  fn clear(&mut self, m: &Self::Mapping) -> ...;
+  #[spec(fn(&mut Self{b: Self::idle(b)}, Self::Mapping)
+    -> Result<Self::Page, (Self::Mapping, BackendError)>)]
+  fn unmap(&mut self, m: Self::Mapping) -> ...;
+}
+\end{lstlisting}
+\end{minipage}
+
+\noindent Strong-update (\code{\&strg}) specs track monotonic \code{prepared}/\code{valid} updates and carry \code{idle(b)} across backend calls (\code{backend: \&strg B}), while \code{ensures ok => Self::cleared(m)} tracks clearing on a borrowed \code{\&Mapping} without changing Rust signatures. Under \code{check\_overflow = "strict"}, 27 cache and 10 trait contracts check all 9 modules in \code{src/cache/**/*.rs} (119 fns processed, 147 with \code{--features cuda}; 87 checked):
+\begin{itemize}[leftmargin=1.15em, itemsep=0.3pt, topsep=1pt]
+  \item \textbf{Protocol order \& scrub:} \code{Mappings<B>} stores cleared mappings (\code{push}/\code{pop}/\code{append} preserve element refinements, unlike \code{std::mem::take}). \code{map\_next} yields \code{mapped\_at(m, e)}; \code{initialize\_mapping} calls \code{set\_access} before \code{clear}; \code{map\_pages} ensures \code{idle(b)} via \code{wait()}; \code{unmap\_all} requires \code{idle(b)}.
+  \item \textbf{Coverage \& unreachable panics:} \code{RequestState} ties \code{reserved(res) == r} to \code{Mappings[0,p,r]} and \code{Lengths[v,p,r]}, proving $0..p$ is mapped and cleared and proving both \code{expect()} calls (\code{prepare}, \code{write}) unreachable.
+  \item \textbf{Bounds \& real bug caught:} Linear specs prove \code{read} ($\text{offset}+\text{len} \le v \le r$), \code{write} ($v+n \le p \le r$), \code{commit}, and \code{KvView<'a>}. Strict overflow caught a real panic in \code{CacheManager::stats()} summing reservations near \code{usize::MAX - 3} (now saturating \code{add\_capped}).
+\end{itemize}
+Splitting handle uniqueness (Rust) from linear bounds and backend contracts (Flux) keeps proofs lightweight~\cite{verus} with \textbf{0 explicit \code{\#[trusted]} blocks} across \code{src/}.
+
+% ============================================================================
+\section{Evaluation on RTX~4060}
+\label{sec:eval}
+
+We run hardware experiments on an NVIDIA RTX~4060 laptop GPU (\code{AD107M}, 8,188\,MiB VRAM, driver \code{595.71.05}, 2\,MiB VMM granularity) passed through via VFIO into a Linux KVM VM, and run Flux (\code{d1df869}, Z3~4.15.3, strict overflow) on Apple M1~Pro. All 136 unit tests, 4 doctests, 5 RTX~4060 GPU tests, and \code{cargo clippy --features cuda --all-targets -- -D warnings} pass with zero warnings.
+
+\subsection{Verification Coverage and TCB Size}
+\label{sec:eval-e2}
+
+Trimming unused wrappers cut \code{src/vmm.rs} from 494 to \textbf{206 prod LOC} (\textbf{164 SLOC}, 14 \code{unsafe} blocks). Table~\ref{tab:tcb-metrics} shows our footprint: 79 cache spec lines plus 28 trait spec lines total \textbf{107 spec lines} over 677 cache code-only SLOC (\textbf{0.158} total ratio, matching TickTock's $\sim$0.16:1 while checking the backend protocol). Flux checks all 87 functions (93 constraints, 0 \code{\#[trusted]}) in \textbf{1.20--1.30\,s} warm (\textbf{1.51--1.71\,s} wall \code{cargo-flux}).
+
+\begin{table}[t]
+\centering
+\caption{Production code size, TCB breakdown, and live whole-cache Flux metrics.}
+\label{tab:tcb-metrics}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabularx}{\linewidth}{@{} l r r r >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Module} & \textbf{LOC} & \textbf{SLOC} & \textbf{Spec} & \textbf{Verification Status} \\
+\midrule
+\code{lengths/, mappings/} & 179 & 145 & 36 & Flux (\code{Lengths}, \code{Mappings}) \\
+\code{request/\{mod,view\}} & 395 & 313 & 43 & Flux (\code{RequestState}, \code{KvView}) \\
+\code{manager/, pool, err} & 432 & 298 & 0 & Flux (strict overflow) \\
+\code{backend/, id, lib} & 327 & 111 & 28 & Safe + \code{\#[assoc]} specs \\
+\code{src/vmm.rs} (CUDA) & \textbf{206} & \textbf{164} & 0 & Trusted \code{unsafe} (14 blocks) \\
+\midrule
+\textbf{Checked Cache / Flux} & \textbf{1,006} & \textbf{677*} & \textbf{107*} & \textbf{0.158 ratio; 87 fns in 1.2\,s} \\
+\bottomrule
+\multicolumn{5}{@{}p{\linewidth}@{}}{\tiny *677 code-only SLOC in \code{src/cache/} (756 incl.\ specs); 107 specs = 79 cache + 28 trait; 93 constraints; 0 explicit \code{\#[trusted]}.}
+\end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.84\textwidth]{tlb_scaling.pdf}
+\caption{RTX~4060 VMM latency, multi-tenant split, and TLB reach. (a)~Hot-TLB \code{cuMemUnmap} stays flat at 8.6--9.0\,$\mu$s to 2,048 active 2\,MiB pages (4\,GiB); \code{cuMemSetAccess} (33--36\,$\mu$s) dominates \code{prepare()}. (b)~Splitting 256\,MiB across 1--16 tenants adds no fragmentation penalty (8.7$\to$8.6\,$\mu$s). (c)~Beyond the 32\,MiB L2, PTX stream read holds 249--250\,GB/s (98\% peak) to 4\,GiB / 16 tenants.}
+\label{fig:a1-tlb}
+\end{figure*}
+
+\subsection{Planted-Bug Suite and Proof Boundaries}
+\label{sec:eval-e3}
+
+To verify both what our proofs catch and where they stop, CircleCI runs \code{bug-injection/check.sh} over 44 single-fault patches (36 Flux, 1 Rust, 7 unproved) alongside two \code{compile\_fail} doctests (Table~\ref{tab:bugs}). Rust rejects 2/2 ownership and lifetime faults (\code{E0382} double-map in CI + doctest, \code{E0502} live-\code{KvView} release doctest); Flux rejects 36/36 logic, protocol, and overflow faults (\code{E0999}, 1.45--2.36\,s each). All 7 unproved boundary patches (dropped pages in \code{Vec}/pool, \code{HashMap} dispatch, non-linear \code{\% page\_size} alignment, write-offset shift) pass Flux as expected and are caught by the 136 unit tests (\code{read\_bytes} is synchronous by trait spec).
+
+\begin{table}[t]
+\centering
+\caption{Planted-bug evaluation (\code{bug-injection/check.sh} + doctests): 38/38 static faults rejected plus explicit unproved and TCB boundaries.}
+\label{tab:bugs}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabularx}{\linewidth}{@{} l c >{\raggedright\arraybackslash}X l @{}}
+\toprule
+\textbf{Category} & \textbf{\#} & \textbf{Planted Fault Examples} & \textbf{Caught By} \\
+\midrule
+Ownership / view & 2 & Double-map \code{Page}; release w/ live \code{KvView} & \code{rustc} (\code{E0382/502}) \\
+Clearing protocol & 6 & Skip \code{clear}, skip \code{set\_access}, uninit \code{push} & Flux (\code{cleared/acc}) \\
+Wait / sync order & 9 & Skip \code{wait} on \code{unmap/commit/write/retry} & Flux (\code{idle}) \\
+Lengths \& pages & 12 & \code{prepare>r}, bad \code{map} offset, short batch & Flux (\code{Lengths/Map}) \\
+Read/write/ovf & 9 & \code{read>v}, \code{write>p}, \code{stats} uncapped sum & Flux (\code{E0999}/strict) \\
+\midrule
+Unproved bounds & 7 & Dropped page, \code{HashMap} dispatch, \code{\% page}* & 7/7 unit tests \\
+Kernel / driver & 1 & OOB inside CUDA kernel or \code{libcuda.so} & \emph{TCB boundary} \\
+\bottomrule
+\multicolumn{4}{@{}p{\linewidth}@{}}{\tiny *Non-linear alignment (\code{is\_multiple\_of}) is also runtime-checked; \code{read\_bytes} sync is a trait contract.}
+\end{tabularx}
+\end{table}
+
+\subsection{RTX~4060 Hardware Hazard Reproductions}
+\label{sec:eval-a5}
+
+Three RTX~4060 probes (\code{vmm\_hazards.rs}) confirm \S\ref{sec:intro}'s hazards:
+(1)~\emph{Unscrubbed reuse:} raw VMM unmap$\to$remap leaks \textbf{2,097,152/2,097,152\,B (100\%)}, whereas \code{CacheManager} reuses the pooled page (\code{free\_pages}: $1\to 0$) with \textbf{0 non-zero bytes}.
+(2)~\emph{Missing \code{cuMemSetAccess}:} memcpy/memset fail (\code{INVALID\_VALUE}) and PTX \code{store\_u32} faults (\code{ILLEGAL\_ADDRESS}, code~700); granting access succeeds (\code{0x12345678}).
+(3)~\emph{Async drain \& quarantine:} 32\,MiB \code{cuMemsetD8Async} returns \code{NOT\_READY} (23--34\,$\mu$s enqueue) and drains via \code{wait()} in 61--68\,$\mu$s; unmapping under an in-flight PTX kernel returns \code{CUDA\_SUCCESS} (19--50\,$\mu$s) then faults on sync (\code{ILLEGAL\_ADDRESS}, $\sim$66\,ms). Under fault injection on live RTX~4060 calls, \code{CacheManager} blocks views on failed \code{wait()} and quarantines failed \code{release()} pages until retry succeeds with 0 leaks.
+
+\subsection{TLB Shootdown and Multi-Tenant Scaling}
+\label{sec:eval-a1}
+
+Sweeping 1 to 2,048 active mapped 2\,MiB pages (up to 4\,GiB VRAM) across 1--16 tenants (\code{tlb\_scaling.rs}, 200 iters/point, hot TLB via PTX read) tests the single-context trade-off from \S\ref{sec:threat} (Figure~\ref{fig:a1-tlb}, Table~\ref{tab:a1-latency}). Hot-TLB \code{cuMemUnmap} stays flat at \textbf{8.6--9.0\,$\mu$s} p50 (10.1--11.5\,$\mu$s p99) to 4\,GiB / 16 tenants, with no fragmentation penalty across 1--16 reservations (8.7$\to$8.6\,$\mu$s). \code{cuMemSetAccess} (33--36\,$\mu$s) dominates \code{prepare()} over the 2\,MiB scrub (6.7--7.2\,$\mu$s); their $\sim$40.5\,$\mu$s amortizes to $<$0.24\,$\mu$s/tok ($\sim$170 tokens). Beyond the 32\,MiB L2, PTX stream read holds 249--250\,GB/s (98\% peak) without TLB thrashing.
+
+\begin{table}[t]
+\centering
+\caption{RTX~4060 VMM latency ($\mu$s, p50 / p99) across active 2\,MiB pages.}
+\label{tab:a1-latency}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabularx}{\linewidth}{@{} l r r r r @{}}
+\toprule
+\textbf{Operation} & \textbf{$N\!=\!1$ (2M)} & \textbf{$N\!=\!16$ (32M)} & \textbf{$N\!=\!128$ (256M)} & \textbf{$N\!=\!2048$ (4G)} \\
+\midrule
+\code{cuMemCreate} & 4.85 / 5.58 & 4.87 / 5.67 & 4.88 / 5.52 & 5.20 / 7.67 \\
+\code{cuMemMap} & 0.36 / 0.53 & 0.39 / 0.58 & 0.36 / 0.52 & 0.38 / 0.67 \\
+\code{cuMemSetAccess} & 35.73 / 36.07 & 35.55 / 35.98 & 33.45 / 33.80 & 33.15 / 33.50 \\
+2\,MiB Scrub & 7.17 / 9.28 & 6.97 / 7.31 & 6.73 / 8.00 & 6.69 / 7.18 \\
+\code{cuMemUnmap} & 8.61 / 11.23 & 8.72 / 11.47 & 8.62 / 10.71 & 8.97 / 10.08 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{qwen_bench.pdf}
+\caption{Live RTX~4060 \code{Qwen2.5-0.5B-Instruct} BF16 evaluation (unified Triton GQA): (a)~decode throughput ($B\!=\!1/8/16$, 500 gen tok); (b)~VRAM fragmentation ($B\!=\!8$: Paged16 saves $5.3\times$ at 32 tok, packed VMM hits $1.00\times$ at $\ge$512 tok); (c)~48-request churn ($B\!=\!8$, 2,712 steps: 0\% leak, lowest p99 1.82\,ms and max 2.21\,ms).}
+\label{fig:vatt-qwen}
+\end{figure*}
+
+\subsection{Qwen2.5-0.5B: PagedAttention vs.\ vAttention vs.\ Verified VMM}
+\label{sec:eval-e1}
+
+We evaluate live \code{Qwen2.5-0.5B-Instruct} BF16 decode (24 layers, 2 KV heads, head\_dim~64 = 12,288\,B/tok) across Static 4K, vLLM-style PagedAttention (16-tok blocks, unscrubbed and scrubbed), Microsoft \code{vattention}~\cite{vattention} (\code{megacache}, 2\,MiB pages; compiling \code{vattention.cu} under GCC C++20 \code{-O3} required fixing an upstream \code{IntArrayRef} UAF at line~148), and \code{verified-kv-cache} (\code{benchmarks/qwen\_kv\_bench.py}). All five run an identical Triton online-softmax GQA kernel (within 1\,BF16 ULP of SDPA); \code{verified-kv-cache} reads each tenant's \code{VaReservation} via a GPU pointer table of \code{KvView<'a>} addresses with zero copies (Figure~\ref{fig:vatt-qwen}, Table~\ref{tab:qwen-eval}).
+
+\begin{table}[t]
+\centering
+\caption{RTX~4060 \code{Qwen2.5-0.5B-Instruct} BF16 comparison (unified Triton GQA, 500 gen tok, $B\!=\!8$ VRAM \& 48-req churn).}
+\label{tab:qwen-eval}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabularx}{\linewidth}{@{} >{\raggedright\arraybackslash}X r r r r @{}}
+\toprule
+\textbf{Backend} & \textbf{B=1/8/16 (tok/s)} & \textbf{32/512\,M} & \textbf{Leak} & \textbf{Churn (ms)} \\
+\midrule
+Static 4K & 114/881/1,164 & 384/384 & --- & --- \\
+Paged16 (unscr) & 117/845/1,393 & \textbf{3}/48 & 100\%* & 1.00/2.36/24.0 \\
+Paged16 (scrub) & 113/752/1,375 & \textbf{3}/48 & 0\% & 0.90/2.33/10.1 \\
+MS \code{vattention} & 117/885/1,357 & 32/64 & 100\%* & 0.88/2.64/6.13 \\
+\textbf{Ours (VMM)} & \textbf{116/878/1,432} & 16/\textbf{48} & \textbf{0\%} & \textbf{1.16/1.82/2.21} \\
+\bottomrule
+\multicolumn{5}{@{}p{\linewidth}@{}}{\tiny *126-tok Qwen2.5 KV reuse leaks 100\% in unscrubbed Paged16 (1,572,864\,B; 882/882 churn blks) and \code{vattention} (1,548,288\,B; 54/68 blks); ours leaks 0/2,097,152\,B (0/99 churn pages). Churn shows p50/p99/max.}
+\end{tabularx}
+\end{table}
+
+\emph{Leaks \& control tax:} Reclaiming Tenant~$A$'s 126-token KV state leaks \textbf{100.0\%} in unscrubbed Paged16 and \code{vattention} (LIFO K$\leftrightarrow$V swap; 0 \code{cuMemset*} calls in \code{cudaInternal.h}), vs.\ \textbf{0\%} in \code{verified-kv-cache}. Warm-pool 4\,MiB grow takes \textbf{48.6\,$\mu$s} vs.\ \code{vattention}'s \textbf{38.9\,$\mu$s} (\textbf{+4.8\,$\mu$s/2\,MiB} = +0.028\,$\mu$s/tok for scrub + wait); reclaim takes \textbf{26.7\,$\mu$s} vs.\ \textbf{24.6\,$\mu$s}.
+\emph{Throughput, memory \& churn:} Across $B\!=\!1/8/16$, \code{verified-kv-cache} spends $<$0.05\% in VMM control (0.34--2.42\,ms vs.\ 14.1--18.8\,ms scrubbed Paged16) and leads at $B\!=\!16$ (\textbf{1,431.6\,tok/s}). Paged16 saves $5.33\times$ VRAM at 32 tokens, while packed VMM hits \textbf{1.00$\times$ parity} at 512--2,048 tokens (48--192 vs.\ \code{vattention}'s 64--224\,MiB). Under 48-request (64--960\,tok) churn ($B\!=\!8$, 2,712 steps, warmed JIT), \code{verified-kv-cache} leaks \textbf{0/99 pages (198\,MiB)} at 58.0\,MiB peak (vs.\ 51.6\,MiB Paged16, 68.0\,MiB \code{vattention}) with the lowest p99 (\textbf{1.82\,ms}) and max tail (\textbf{2.21\,ms}).
+
+% ============================================================================
+\section{Related Work, Limitations, and Future Work}
+\label{sec:related}
+
+\noindent\textbf{Verified Rust systems.} TickTock~\cite{ticktock} co-designs an embedded MPU boundary for Flux ($\sim$0.16:1 spec:code); we hit 0.158 via linear offsets and \code{\#[assoc]} backend specs. WaVe~\cite{wave} verifies a Wasm host boundary, and Omniglot~\cite{omniglot} pairs Rust lifetimes with MPK/PMP; lacking per-request GPU MPK, we adopt Omniglot's lifetime scoping (\code{KvView<'a>}) while keeping kernels in the TCB. Abacus~\cite{abacus} uses Rust typestate for drivers but trusts async barriers, whereas Flux checks \code{accessible}, \code{cleared}, and \code{idle} directly. Unlike Vosti's Verus proof over trusted Python allocators~\cite{vosti}, our proof reaches CUDA VMM in Rust.
+
+\noindent\textbf{LLM KV-cache managers.} PagedAttention~\cite{pagedattention} dominates production over vAttention~\cite{vattention} because 16-token blocks simplify prefix caching (RadixAttention), CPU offloading, and cross-vendor support, whereas CUDA VMM has a 2\,MiB floor and NVIDIA lock-in. Orthogonal KV compression (FP8, JL/QJL) composes above our byte-level pages.
+
+\noindent\textbf{Limitations.} (1)~The closed-source NVIDIA driver, GPU MMU, and kernels remain in the TCB (a kernel OOB write can cross tenants). (2)~2\,MiB granularity adds fragmentation on short prompts ($5.3\times$ vs.\ Paged16 at 32 tok) and limits fine-grained prefix sharing. (3)~RTX~4060 runs used KVM VFIO passthrough, quarantine used single-shot fault injection, and our Triton benchmark runs eager Python decode rather than CUDA-Graphed vLLM.
+
+\noindent\textbf{Future work: moving into the GPU driver.} Removing the closed driver from the TCB requires verifying page tables, TLB invalidation, and DMA queues in an open driver. Next, we plan to apply Rust+Flux to Linux's Rust NVIDIA driver (\code{drivers/gpu/nova-core/}) on RTX~4060 hardware.
+
+% ============================================================================
+\clearpage
+\renewcommand{\bibfont}{\footnotesize}
+\setlength{\bibsep}{2pt}
+\begin{thebibliography}{19}
+\bibitem{pagedattention} W.~Kwon, Z.~Li, S.~Zhuang, Y.~Sheng, L.~Zheng, C.~H.~Yu, J.~E.~Gonzalez, H.~Zhang, and I.~Stoica. 2023. Efficient Memory Management for Large Language Model Serving with PagedAttention. In \emph{SOSP '23}.
+\bibitem{vattention} R.~Prabhu, A.~Nayak, J.~Mohan, R.~Ramjee, and A.~Panwar. 2025. vAttention: Dynamic Memory Management for Serving LLMs without PagedAttention. In \emph{ASPLOS '25}.
+\bibitem{vosti} Vosti. 2026. Verified KV-Cache Block Tables in Verus. \emph{arXiv:2609.38981}.
+\bibitem{verus} A.~Lattuada, T.~Hance, C.~Cho, M.~Brun, I.~Subasinghe, Y.~Zhou, J.~Howell, B.~Parno, and C.~Hawblitzel. 2023. Verus: Verifying Rust Programs using Linear Ghost Types. In \emph{OOPSLA '23}.
+\bibitem{flux} N.~Lehmann, A.~T.~Geller, N.~Vazou, and R.~Jhala. 2023. Flux: Liquid Types for Rust. In \emph{PLDI '23}.
+\bibitem{ticktock} V.~Rindisbacher, E.~Johnson, N.~Lehmann, P.~Rastogi, R.~Jhala, and D.~Stefan. 2025. TickTock: Verified Isolation in a Production Embedded OS. In \emph{SOSP '25}.
+\bibitem{wave} E.~Johnson, E.~Laufer, Z.~Zhao, D.~Gohman, S.~Narayan, S.~Savage, D.~Stefan, and F.~Brown. 2023. WaVe: A Verifiably Secure WebAssembly Sandboxing Runtime. In \emph{IEEE S\&P '23}.
+\bibitem{omniglot} L.~Schuermann, J.~H.~B.~van~der~Hoorn, E.~Johnson, A.~Levy, and D.~Stefan. 2025. Omniglot: Safe and Efficient Multi-Language FFI in Rust. In \emph{OSDI '25}.
+\bibitem{abacus} T.~Potyondy et al. 2024. Abacus: Type-states for Increased Driver Correctness.
+\bibitem{theseus} K.~Boos, N.~Liyanage, R.~Ijaz, and L.~Zhong. 2020. Theseus: An Experiment in OS Structure and State Management. In \emph{OSDI '20}.
+\bibitem{firecracker} A.~Agache, M.~Brooker, A.~Iordache, A.~Liguori, R.~Neugebauer, P.~Piwonka, and D.-M.~Popa. 2020. Firecracker: Lightweight Virtualization for Serverless Applications. In \emph{NSDI '20}.
+\bibitem{tock} A.~Levy, B.~Campbell, B.~Ghena, D.~B.~Giffin, P.~Pannuto, P.~Dutta, and P.~Levis. 2017. Multiprogramming a 64kB Computer Safely and Efficiently. In \emph{SOSP '17}.
+\bibitem{cyclone} T.~Jim, J.~G.~Morrisett, D.~Grossman, M.~W.~Hicks, J.~Cheney, and Y.~Wang. 2002. Cyclone: A Safe Dialect of C. In \emph{USENIX ATC '02}.
+\bibitem{treeborrows} N.~Villani, J.~Hostert, D.~Dreyer, and R.~Jung. 2025. Tree Borrows. In \emph{PLDI '25}.
+\bibitem{cve} vLLM. 2026. CVE-2026-53923: Integer truncation in \texttt{gguf\_kernel.cu}. \href{https://github.com/vllm-project/vllm/security/advisories/GHSA-5jv2-g5wq-cmr4}{GHSA-5jv2-g5wq-cmr4}.
+\bibitem{vllm28714} vLLM Issue \href{https://github.com/vllm-project/vllm/issues/28714}{\#28714}. Illegal memory access when sleep mode triggers during request processing.
+\bibitem{vllm36651} vLLM Issue \href{https://github.com/vllm-project/vllm/issues/36651}{\#36651}. Double-free and stale error codes in CUDA allocator sleep/wake cycles.
+\bibitem{vllm45520} vLLM Issue \href{https://github.com/vllm-project/vllm/issues/45520}{\#45520}. Illegal memory access when sleeping with in-flight decode requests.
+\bibitem{leftoverlocals} T.~Sorensen and H.~Khlaaf. 2024. LeftoverLocals: Listening to LLM Responses Through Leaked GPU Local Memory. \emph{arXiv:2401.16603}.
+\end{thebibliography}
+
+\end{document}
