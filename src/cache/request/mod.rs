@@ -220,6 +220,8 @@ impl<B: PageBackend> RequestState<B> {
         Ok(())
     }
 
+    // the view shows this request's lengths
+    #[spec(fn(&RequestState<B>[@v, @p, @r], &B) -> KvView<B>[v, p, r])]
     pub(super) fn view(&self, backend: &B) -> KvView<'_, B> {
         KvView {
             address: backend.address(&self.reservation),
@@ -227,12 +229,22 @@ impl<B: PageBackend> RequestState<B> {
         }
     }
 
+    // prepared and reserved stay the same
+    // on success valid becomes bytes, otherwise valid is unchanged
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, bytes: usize)
+        -> Result<(), CacheError>[#ok]
+        ensures self: RequestState<B>[if ok { bytes } else { v }, p, r])]
     pub(super) fn commit(&mut self, backend: &mut B, bytes: usize) -> Result<(), CacheError> {
         backend.wait()?;
         self.lengths.record_completed_prefix(bytes)?;
         Ok(())
     }
 
+    // prepared and reserved stay the same
+    // on success valid grows by the length of data, otherwise valid is unchanged
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, data: &[u8][@n])
+        -> Result<(), CacheError>[#ok]
+        ensures self: RequestState<B>[if ok { v + n } else { v }, p, r])]
     pub(super) fn write(&mut self, backend: &mut B, data: &[u8]) -> Result<(), CacheError> {
         let offset = self.lengths.valid();
         let Some(end) = offset.checked_add(data.len()) else {
@@ -247,6 +259,10 @@ impl<B: PageBackend> RequestState<B> {
         Ok(())
     }
 
+    // succeeds only when the bytes from offset to offset + length are valid
+    #[spec(fn(&RequestState<B>[@v, @p, @r], &mut B, offset: usize, length: usize)
+        -> Result<Vec<u8>, CacheError>[#ok]
+        ensures ok => offset + length <= v)]
     pub(super) fn read(
         &self,
         backend: &mut B,

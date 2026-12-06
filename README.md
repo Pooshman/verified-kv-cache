@@ -64,7 +64,7 @@ cargo clippy --features cuda --all-targets -- -D warnings
 
 The last line builds the CUDA backend and its tests. It does not need a GPU.
 
-Flux checks `src/cache/request/lengths/` and `src/cache/request/mod.rs`. Run it with `cargo flux` (Linux, with Flux installed).
+Flux checks the code in `src/cache/request/`. Run it with `cargo flux` (Linux, with Flux installed).
 
 On an NVIDIA GPU with a CUDA driver, run the GPU tests with:
 
