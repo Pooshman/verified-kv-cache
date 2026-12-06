@@ -4,6 +4,7 @@ use crate::cache::lengths::{LengthError, Lengths};
 use crate::cache::manager::pool::PagePool;
 use crate::id::next_id;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 mod pool;
 mod request;
@@ -207,13 +208,14 @@ impl<B: PageBackend> CacheManager<B> {
     ///
     /// On failure the request stays, and the call can be repeated.
     pub fn release_request(&mut self, request_id: RequestId) -> Result<(), CacheError> {
-        let request = Self::find_request_mut(&mut self.requests, request_id)?;
-        request.release_pages(&mut self.backend, &mut self.pool)?;
+        let Entry::Occupied(mut entry) = self.requests.entry(request_id) else {
+            return Err(CacheError::UnknownRequest);
+        };
+        entry
+            .get_mut()
+            .release_pages(&mut self.backend, &mut self.pool)?;
 
-        let request = self
-            .requests
-            .remove(&request_id)
-            .expect("request was found above");
+        let request = entry.remove();
         match request.free_reservation(&mut self.backend) {
             Ok(()) => Ok(()),
             Err((request, error)) => {

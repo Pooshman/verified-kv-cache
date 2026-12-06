@@ -569,6 +569,16 @@ fn commit_should_reject_pending_cleanup() {
 }
 
 #[test]
+fn release_request_should_reject_unknown_request() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request = RequestId(2);
+    assert_eq!(
+        cache.release_request(request).unwrap_err(),
+        CacheError::UnknownRequest
+    )
+}
+
+#[test]
 fn release_request_should_preserve_request_on_wait_failure() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();
