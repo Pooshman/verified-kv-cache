@@ -1,4 +1,4 @@
-use super::*;
+use crate::backend::{BackendError, PageBackend};
 
 pub(super) struct PagePool<B: PageBackend> {
     free: Vec<B::Page>,
@@ -78,17 +78,5 @@ impl<B: PageBackend> PagePool<B> {
 
     pub(super) fn quarantined_len(&self) -> usize {
         self.quarantined.len()
-    }
-}
-
-impl<B: PageBackend> CacheManager<B> {
-    /// Hands the unused pages back to the backend.
-    pub fn release_free_pages(&mut self) -> Result<(), CacheError> {
-        Ok(self.pool.release_free(&mut self.backend)?)
-    }
-
-    /// Retries releasing pages the backend refused to release earlier.
-    pub fn retry_quarantined_pages(&mut self) -> Result<(), CacheError> {
-        Ok(self.pool.retry_quarantined(&mut self.backend)?)
     }
 }

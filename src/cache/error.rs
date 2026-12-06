@@ -1,5 +1,5 @@
 use crate::backend::BackendError;
-use crate::cache::lengths::LengthError;
+use crate::cache::request::LengthError;
 
 /// Why a cache manager call failed.
 #[derive(Debug, PartialEq, Eq)]

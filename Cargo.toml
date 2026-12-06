@@ -20,9 +20,9 @@ enabled = true
 check_overflow = "strict"
 scrape_quals = true
 include = [
-    "src/cache/lengths.rs",
-    "src/cache/manager/prepare.rs",
-    "src/cache/manager/request.rs",
+    "src/cache/request/lengths/error.rs",
+    "src/cache/request/lengths/mod.rs",
+    "src/cache/request/mod.rs",
 ]
 
 [lints.clippy]

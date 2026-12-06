@@ -1,7 +1,8 @@
-use super::request::RequestStatus;
 use super::*;
+use crate::backend::BackendError;
 use crate::backend::BackendError::SynchronizationFailed;
 use crate::backend::mock::{MockBackend, MockOperation};
+use crate::cache::request::{LengthError, RequestStatus};
 
 #[test]
 fn manager_should_start_empty() {
@@ -566,6 +567,16 @@ fn commit_should_reject_pending_cleanup() {
         cache.commit(request_id, 2).unwrap_err(),
         CacheError::CleanupPending
     );
+}
+
+#[test]
+fn release_request_should_reject_unknown_request() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    let request = RequestId(2);
+    assert_eq!(
+        cache.release_request(request).unwrap_err(),
+        CacheError::UnknownRequest
+    )
 }
 
 #[test]
