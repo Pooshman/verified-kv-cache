@@ -1,4 +1,4 @@
-use flux_rs::attrs::spec;
+use flux_rs::attrs::{assoc, spec};
 
 mod error;
 pub mod mock;
@@ -36,6 +36,16 @@ pub use error::BackendError;
 /// backend operations have completed.
 ///
 /// A failed `wait` does not establish synchronization.
+// reserved(reservation): the number of bytes the reservation covers
+// mapped_at(mapping, offset): the mapping sits at offset in its reservation
+// accessible(mapping): set_access succeeded on the mapping
+// cleared(mapping): clear succeeded on the mapping
+// idle(backend): every operation submitted to the backend has completed
+#[assoc(fn reserved(reservation: Self::Reservation) -> int)]
+#[assoc(fn mapped_at(mapping: Self::Mapping, offset: int) -> bool)]
+#[assoc(fn accessible(mapping: Self::Mapping) -> bool)]
+#[assoc(fn cleared(mapping: Self::Mapping) -> bool)]
+#[assoc(fn idle(backend: Self) -> bool)]
 pub trait PageBackend {
     type Reservation;
     type Page;
@@ -60,6 +70,9 @@ pub trait PageBackend {
     /// On success, ownership of the reservation transfers to the caller.
     ///
     /// On failure, no reservation is created.
+    // the reservation it returns covers bytes
+    #[spec(fn(&mut Self, bytes: usize)
+        -> Result<Self::Reservation{res: Self::reserved(res) == bytes}, BackendError>)]
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError>;
 
     /// Returns the base address of a reservation.
@@ -86,6 +99,9 @@ pub trait PageBackend {
     ///
     /// On failure, no mapping is created and the original page
     /// is returned, remaining valid for reuse or release.
+    // the mapping it returns sits at offset
+    #[spec(fn(&mut Self, &Self::Reservation, offset: usize, Self::Page)
+        -> Result<Self::Mapping{m: Self::mapped_at(m, offset)}, (Self::Page, BackendError)>)]
     fn map(
         &mut self,
         reservation: &Self::Reservation,
@@ -99,6 +115,9 @@ pub trait PageBackend {
     /// access the mapping.
     ///
     /// On failure, the mapping remains valid and can be retried.
+    // requires the backend to be idle, and leaves it idle
+    #[spec(fn(&mut Self{b: Self::idle(b)}, Self::Mapping)
+        -> Result<Self::Page, (Self::Mapping, BackendError)>)]
     fn unmap(
         &mut self,
         mapping: Self::Mapping,
@@ -111,6 +130,9 @@ pub trait PageBackend {
     /// Must complete synchronously.
     ///
     /// On failure, the mapping remains valid and can be unmapped.
+    // on success the mapping is accessible
+    #[spec(fn(&mut Self, &Self::Mapping[@m]) -> Result<(), BackendError>[#ok]
+        ensures ok => Self::accessible(m))]
     fn set_access(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError>;
 
     /// Clears the physical page associated with the mapping.
@@ -120,6 +142,11 @@ pub trait PageBackend {
     /// A successful call does not guarantee completion.
     /// The caller must call `wait()` before relying on cleared data
     /// or attempting to reclaim the mapping.
+    // requires the mapping to be accessible
+    // on success the mapping is cleared
+    #[spec(fn(&mut Self, &Self::Mapping[@m]) -> Result<(), BackendError>[#ok]
+        requires Self::accessible(m)
+        ensures ok => Self::cleared(m))]
     fn clear(&mut self, mapping: &Self::Mapping) -> Result<(), BackendError>;
 
     /// Copies `data` into a reservation starting at byte `offset`.
@@ -132,6 +159,10 @@ pub trait PageBackend {
     /// The caller must call `wait()` before relying on the written data.
     ///
     /// On failure, the range may be partially written.
+    // requires the written bytes to lie inside the reservation
+    #[spec(fn(&mut Self, &Self::Reservation[@res], offset: usize, data: &[u8][@n])
+        -> Result<(), BackendError>
+        requires offset + n <= Self::reserved(res))]
     fn write_bytes(
         &mut self,
         reservation: &Self::Reservation,
@@ -146,6 +177,10 @@ pub trait PageBackend {
     /// Must complete synchronously.
     ///
     /// On failure, no data is returned.
+    // requires the read bytes to lie inside the reservation
+    #[spec(fn(&mut Self, &Self::Reservation[@res], offset: usize, length: usize)
+        -> Result<Vec<u8>, BackendError>
+        requires offset + length <= Self::reserved(res))]
     fn read_bytes(
         &mut self,
         reservation: &Self::Reservation,
@@ -159,6 +194,9 @@ pub trait PageBackend {
     ///
     /// On failure, outstanding operations may remain, and their
     /// associated mappings must not be reclaimed.
+    // on success the backend is idle
+    #[spec(fn(self: &strg Self) -> Result<(), BackendError>[#ok]
+        ensures self: Self{b: ok => Self::idle(b)})]
     fn wait(&mut self) -> Result<(), BackendError>;
 
     /// Releases an allocated physical page.
@@ -173,6 +211,10 @@ pub trait PageBackend {
     ///
     /// On failure, the reservation remains valid and is returned
     /// in a state that permits another release attempt.
+    // on failure the reservation it hands back covers the same bytes
+    #[spec(fn(&mut Self, Self::Reservation[@res])
+        -> Result<(), (Self::Reservation{back: Self::reserved(back) == Self::reserved(res)},
+            BackendError)>)]
     fn free(
         &mut self,
         reservation: Self::Reservation,

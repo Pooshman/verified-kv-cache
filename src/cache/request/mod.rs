@@ -20,9 +20,11 @@ pub(super) enum RequestStatus {
 }
 
 // refined by the request's lengths: valid, prepared, reserved
+// the reservation covers exactly the reserved bytes
 // the mapped pages cover exactly the prepared bytes
 #[refined_by(v: int, p: int, r: int)]
 pub(super) struct RequestState<B: PageBackend> {
+    #[field(B::Reservation{res: B::reserved(res) == r})]
     pub(super) reservation: B::Reservation,
     #[field(Mappings<B>[0, p, r])]
     pub(super) mappings: Mappings<B>,
@@ -33,6 +35,10 @@ pub(super) struct RequestState<B: PageBackend> {
 }
 
 impl<B: PageBackend> RequestState<B> {
+    // requires the reservation to cover capacity bytes
+    // the new request reserves capacity and has nothing prepared or valid
+    #[spec(fn(B::Reservation{res: B::reserved(res) == capacity}, capacity: usize)
+        -> RequestState<B>[0, 0, capacity])]
     pub(super) fn new(reservation: B::Reservation, capacity: usize) -> Self {
         RequestState {
             reservation,
@@ -54,8 +60,9 @@ impl<B: PageBackend> RequestState<B> {
 
     /// Unmap each mapping. Recovered pages return to the pool;
     /// mappings that fail to unmap are kept in `cleanup_mappings`.
+    // requires the backend to be idle, and leaves it idle
     // the lengths stay the same
-    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Mapping>))]
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B{b: B::idle(b)}, &mut PagePool<B>, Vec<B::Mapping>))]
     pub(super) fn unmap_all(
         &mut self,
         backend: &mut B,
@@ -104,12 +111,44 @@ impl<B: PageBackend> RequestState<B> {
         }
     }
 
-    /// Map the pages one after another, from `prepared` up to `target_bytes`.
+    /// Make the mapping accessible and clear it.
+    // on success the mapping is cleared
+    #[spec(fn(&mut B, &B::Mapping[@m]) -> Result<(), BackendError>[#ok]
+        ensures ok => B::cleared(m))]
+    fn initialize_mapping(backend: &mut B, mapping: &B::Mapping) -> Result<(), BackendError> {
+        backend.set_access(mapping)?;
+        backend.clear(mapping)
+    }
+
+    /// Wait for the clears to finish, then unmap the mappings.
+    /// When the wait fails they are kept in `cleanup_mappings`.
+    // the lengths stay the same
+    // nothing is promised about the backend afterwards
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], backend: &strg B, &mut PagePool<B>, Vec<B::Mapping>)
+        ensures backend: B)]
+    fn discard_mappings(
+        &mut self,
+        backend: &mut B,
+        pool: &mut PagePool<B>,
+        mappings: Vec<B::Mapping>,
+    ) {
+        match backend.wait() {
+            Ok(()) => self.unmap_all(backend, pool, mappings),
+            Err(_) => self.cleanup_mappings.extend(mappings),
+        }
+    }
+
+    /// Map the pages one after another, from `prepared` up to `target_bytes`,
+    /// clear each one, and wait for the clears to finish.
+    /// On failure the new mappings are unmapped, or kept in `cleanup_mappings`
+    /// when the wait fails.
     // the lengths stay the same
     // on success the new mappings cover exactly prepared up to target_bytes
-    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Page>, page_size: usize,
+    // on success the backend is idle, so the clears have finished
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], backend: &strg B, &mut PagePool<B>, Vec<B::Page>, page_size: usize,
             target_bytes: usize{p <= target_bytes && target_bytes <= r})
-        -> Result<Mappings<B>[p, target_bytes, target_bytes], CacheError>)]
+        -> Result<Mappings<B>[p, target_bytes, target_bytes], CacheError>[#ok]
+        ensures backend: B{b: ok => B::idle(b)})]
     fn map_pages(
         &mut self,
         backend: &mut B,
@@ -120,59 +159,33 @@ impl<B: PageBackend> RequestState<B> {
     ) -> Result<Mappings<B>, CacheError> {
         let mut new_mappings = Mappings::new(self.lengths.prepared(), target_bytes);
         while let Some(page) = pages.pop() {
-            if let Err((page, map_error)) =
-                new_mappings.map_next(backend, &self.reservation, page, page_size)
-            {
-                pool.put_back(page);
+            let mapping = match new_mappings.map_next(backend, &self.reservation, page, page_size) {
+                Ok(mapping) => mapping,
+                Err((page, map_error)) => {
+                    pool.put_back(page);
+                    Self::put_back_pages(pool, pages);
+                    self.discard_mappings(backend, pool, new_mappings.into_list());
+                    return Err(CacheError::Backend(map_error));
+                }
+            };
+            if let Err(error) = Self::initialize_mapping(backend, &mapping) {
                 Self::put_back_pages(pool, pages);
-                self.unmap_all(backend, pool, new_mappings.into_list());
-                return Err(CacheError::Backend(map_error));
-            }
-        }
-        if !new_mappings.is_complete() {
-            self.unmap_all(backend, pool, new_mappings.into_list());
-            return Err(CacheError::InvalidTarget);
-        }
-        Ok(new_mappings)
-    }
-
-    /// Make each mapping accessible, clear it, and wait for the clears to finish.
-    /// On failure the mappings are unmapped, or kept in `cleanup_mappings`
-    /// when the wait fails.
-    // the lengths stay the same
-    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Mappings<B>[@s, @e, @l])
-        -> Result<Mappings<B>[s, e, l], CacheError>)]
-    fn initialize_mappings(
-        &mut self,
-        backend: &mut B,
-        pool: &mut PagePool<B>,
-        mappings: Mappings<B>,
-    ) -> Result<Mappings<B>, CacheError> {
-        for mapping in mappings.iter() {
-            if let Err(error) = backend.set_access(mapping) {
-                self.unmap_all(backend, pool, mappings.into_list());
+                let mut mappings = new_mappings.into_list();
+                mappings.push(mapping);
+                self.discard_mappings(backend, pool, mappings);
                 return Err(CacheError::Backend(error));
             }
+            new_mappings.push(mapping, page_size);
         }
-
-        for mapping in mappings.iter() {
-            if let Err(clear_error) = backend.clear(mapping) {
-                match backend.wait() {
-                    Ok(()) => {
-                        self.unmap_all(backend, pool, mappings.into_list());
-                    }
-                    Err(_) => {
-                        self.cleanup_mappings.extend(mappings.into_list());
-                    }
-                }
-                return Err(CacheError::Backend(clear_error));
-            }
+        if !new_mappings.is_complete() {
+            self.discard_mappings(backend, pool, new_mappings.into_list());
+            return Err(CacheError::InvalidTarget);
         }
         if let Err(error) = backend.wait() {
-            self.cleanup_mappings.extend(mappings.into_list());
+            self.cleanup_mappings.extend(new_mappings.into_list());
             return Err(CacheError::Backend(error));
         }
-        Ok(mappings)
+        Ok(new_mappings)
     }
 
     // valid and reserved stay the same
@@ -199,7 +212,6 @@ impl<B: PageBackend> RequestState<B> {
         let pages = Self::acquire_pages(backend, pool, page_size, prepared, target_bytes)?;
 
         let new_mappings = self.map_pages(backend, pool, pages, page_size, target_bytes)?;
-        let new_mappings = self.initialize_mappings(backend, pool, new_mappings)?;
         self.mappings.append(new_mappings);
         self.lengths
             .add_prepared(additional_bytes)
@@ -240,9 +252,11 @@ impl<B: PageBackend> RequestState<B> {
 
     // prepared and reserved stay the same
     // on success valid becomes bytes, otherwise valid is unchanged
-    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, bytes: usize)
+    // on success the backend is idle
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], backend: &strg B, bytes: usize)
         -> Result<(), CacheError>[#ok]
-        ensures self: RequestState<B>[if ok { bytes } else { v }, p, r])]
+        ensures self: RequestState<B>[if ok { bytes } else { v }, p, r],
+                backend: B{b: ok => B::idle(b)})]
     pub(super) fn commit(&mut self, backend: &mut B, bytes: usize) -> Result<(), CacheError> {
         backend.wait()?;
         self.lengths.record_completed_prefix(bytes)?;
@@ -251,9 +265,11 @@ impl<B: PageBackend> RequestState<B> {
 
     // prepared and reserved stay the same
     // on success valid grows by the length of data, otherwise valid is unchanged
-    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, data: &[u8][@n])
+    // on success the backend is idle
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], backend: &strg B, data: &[u8][@n])
         -> Result<(), CacheError>[#ok]
-        ensures self: RequestState<B>[if ok { v + n } else { v }, p, r])]
+        ensures self: RequestState<B>[if ok { v + n } else { v }, p, r],
+                backend: B{b: ok => B::idle(b)})]
     pub(super) fn write(&mut self, backend: &mut B, data: &[u8]) -> Result<(), CacheError> {
         let offset = self.lengths.valid();
         let Some(end) = offset.checked_add(data.len()) else {
@@ -264,7 +280,9 @@ impl<B: PageBackend> RequestState<B> {
         }
         backend.write_bytes(&self.reservation, offset, data)?;
         backend.wait()?;
-        self.lengths.record_completed_prefix(end)?;
+        self.lengths
+            .record_completed_prefix(end)
+            .expect("validated end lies between valid and prepared");
         Ok(())
     }
 
@@ -293,9 +311,11 @@ impl<B: PageBackend> RequestState<B> {
     /// Mappings that fail to unmap are kept in `cleanup_mappings`.
     // reserved stays the same
     // once the pages are handed over for unmapping, nothing is prepared or valid
-    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>)
+    // nothing is promised about the backend afterwards
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], backend: &strg B, &mut PagePool<B>)
         -> Result<(), CacheError>
-        ensures self: RequestState<B>{s: s.r == r})]
+        ensures self: RequestState<B>{s: s.r == r},
+                backend: B)]
     pub(super) fn release_pages(
         &mut self,
         backend: &mut B,
