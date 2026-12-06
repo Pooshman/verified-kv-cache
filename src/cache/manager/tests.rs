@@ -376,6 +376,15 @@ fn stats_should_count_quarantined_pages() {
 }
 
 #[test]
+fn stats_should_not_overflow_on_huge_reservations() {
+    let mut cache = CacheManager::new(MockBackend::new(4));
+    cache.create_request(usize::MAX - 3).unwrap();
+    cache.create_request(usize::MAX - 3).unwrap();
+
+    assert_eq!(cache.stats().reserved_bytes, usize::MAX);
+}
+
+#[test]
 fn write_should_update_valid_length() {
     let mut cache = CacheManager::new(MockBackend::new(4));
     let request_id = cache.create_request(8).unwrap();

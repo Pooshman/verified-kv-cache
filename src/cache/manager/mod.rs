@@ -230,6 +230,8 @@ impl<B: PageBackend> CacheManager<B> {
     }
 
     /// Returns the current counts.
+    ///
+    /// A sum that would overflow stops at `usize::MAX`.
     pub fn stats(&self) -> CacheStats {
         let mut stats = CacheStats {
             requests: self.requests.len(),
@@ -242,11 +244,11 @@ impl<B: PageBackend> CacheManager<B> {
             valid_bytes: 0,
         };
         for request in self.requests.values() {
-            stats.mapped_pages += request.mappings.len();
-            stats.cleanup_pages += request.cleanup_mappings.len();
-            stats.reserved_bytes += request.lengths.reserved();
-            stats.prepared_bytes += request.lengths.prepared();
-            stats.valid_bytes += request.lengths.valid();
+            add_capped(&mut stats.mapped_pages, request.mappings.len());
+            add_capped(&mut stats.cleanup_pages, request.cleanup_mappings.len());
+            add_capped(&mut stats.reserved_bytes, request.lengths.reserved());
+            add_capped(&mut stats.prepared_bytes, request.lengths.prepared());
+            add_capped(&mut stats.valid_bytes, request.lengths.valid());
         }
         stats
     }
@@ -278,4 +280,9 @@ impl<B: PageBackend> CacheManager<B> {
     ) -> Result<&RequestState<B>, CacheError> {
         requests.get(&request_id).ok_or(CacheError::UnknownRequest)
     }
+}
+
+/// Adds `amount` to `total`, stopping at `usize::MAX` instead of overflowing.
+fn add_capped(total: &mut usize, amount: usize) {
+    *total = total.saturating_add(amount);
 }
