@@ -1,0 +1,46 @@
+{
+  "paged16_unscrubbed": {
+    "total_steps": 2712,
+    "total_s": 2.953,
+    "step_p50_us": 1001.5,
+    "step_p99_us": 2361.4,
+    "step_max_us": 23979.6,
+    "peak_kv_mib": 51.56,
+    "recycled_units": 882,
+    "recycled_mib": 165.4,
+    "leaked_recycled_units": 882
+  },
+  "paged16_scrubbed": {
+    "total_steps": 2712,
+    "total_s": 2.737,
+    "step_p50_us": 900.0,
+    "step_p99_us": 2325.0,
+    "step_max_us": 10114.8,
+    "peak_kv_mib": 51.56,
+    "recycled_units": 882,
+    "recycled_mib": 165.4,
+    "leaked_recycled_units": 0
+  },
+  "ms_vattention": {
+    "total_steps": 2712,
+    "total_s": 2.34,
+    "step_p50_us": 882.5,
+    "step_p99_us": 2644.4,
+    "step_max_us": 6128.8,
+    "peak_kv_mib": 68.0,
+    "recycled_units": 68,
+    "recycled_mib": 272.0,
+    "leaked_recycled_units": 54
+  },
+  "verified_kv_cache": {
+    "total_steps": 2712,
+    "total_s": 3.116,
+    "step_p50_us": 1156.1,
+    "step_p99_us": 1817.7,
+    "step_max_us": 2208.3,
+    "peak_kv_mib": 58.0,
+    "recycled_units": 99,
+    "recycled_mib": 198.0,
+    "leaked_recycled_units": 0
+  }
+}

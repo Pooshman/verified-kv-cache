@@ -23,3 +23,11 @@ include = ["src/cache/**/*.rs"]
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
+
+[[example]]
+name = "vmm_hazards"
+required-features = ["cuda"]
+
+[[example]]
+name = "tlb_scaling"
+required-features = ["cuda"]
