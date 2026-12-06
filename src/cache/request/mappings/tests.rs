@@ -2,37 +2,17 @@ use super::*;
 use crate::backend::mock::{MockBackend, MockOperation};
 
 #[test]
-fn map_next_should_add_one_mapping() {
+fn map_next_should_not_add_the_mapping() {
     let mut backend = MockBackend::new(4);
     let reservation = backend.reserve(8).unwrap();
     let page = backend.create_page().unwrap();
-    let mut mappings = Mappings::new(0, 8);
+    let mappings = Mappings::new(0, 8);
 
     mappings
         .map_next(&mut backend, &reservation, page, 4)
         .unwrap();
 
-    assert_eq!(mappings.len(), 1);
-    assert!(!mappings.is_complete());
-}
-
-#[test]
-fn map_next_should_reach_the_limit_one_page_at_a_time() {
-    let mut backend = MockBackend::new(4);
-    let reservation = backend.reserve(8).unwrap();
-    let first = backend.create_page().unwrap();
-    let second = backend.create_page().unwrap();
-    let mut mappings = Mappings::new(0, 8);
-
-    mappings
-        .map_next(&mut backend, &reservation, first, 4)
-        .unwrap();
-    mappings
-        .map_next(&mut backend, &reservation, second, 4)
-        .unwrap();
-
-    assert_eq!(mappings.len(), 2);
-    assert!(mappings.is_complete());
+    assert!(mappings.is_empty());
 }
 
 #[test]
@@ -42,9 +22,10 @@ fn map_next_should_refuse_a_page_past_the_limit() {
     let first = backend.create_page().unwrap();
     let second = backend.create_page().unwrap();
     let mut mappings = Mappings::new(0, 4);
-    mappings
+    let mapping = mappings
         .map_next(&mut backend, &reservation, first, 4)
         .unwrap();
+    mappings.push(mapping, 4);
 
     let result = mappings.map_next(&mut backend, &reservation, second, 4);
 
@@ -57,7 +38,7 @@ fn map_next_should_keep_the_page_on_mapping_failure() {
     let mut backend = MockBackend::new(4);
     let reservation = backend.reserve(8).unwrap();
     let page = backend.create_page().unwrap();
-    let mut mappings = Mappings::new(0, 8);
+    let mappings = Mappings::new(0, 8);
     backend.inject_failure(MockOperation::Map);
 
     let result = mappings.map_next(&mut backend, &reservation, page, 4);
@@ -67,19 +48,58 @@ fn map_next_should_keep_the_page_on_mapping_failure() {
 }
 
 #[test]
+fn push_should_add_one_mapping() {
+    let mut backend = MockBackend::new(4);
+    let reservation = backend.reserve(8).unwrap();
+    let page = backend.create_page().unwrap();
+    let mut mappings = Mappings::new(0, 8);
+    let mapping = mappings
+        .map_next(&mut backend, &reservation, page, 4)
+        .unwrap();
+
+    mappings.push(mapping, 4);
+
+    assert_eq!(mappings.len(), 1);
+    assert!(!mappings.is_complete());
+}
+
+#[test]
+fn push_should_reach_the_limit_one_page_at_a_time() {
+    let mut backend = MockBackend::new(4);
+    let reservation = backend.reserve(8).unwrap();
+    let first = backend.create_page().unwrap();
+    let second = backend.create_page().unwrap();
+    let mut mappings = Mappings::new(0, 8);
+
+    let mapping = mappings
+        .map_next(&mut backend, &reservation, first, 4)
+        .unwrap();
+    mappings.push(mapping, 4);
+    let mapping = mappings
+        .map_next(&mut backend, &reservation, second, 4)
+        .unwrap();
+    mappings.push(mapping, 4);
+
+    assert_eq!(mappings.len(), 2);
+    assert!(mappings.is_complete());
+}
+
+#[test]
 fn append_should_add_a_batch_at_the_end() {
     let mut backend = MockBackend::new(4);
     let reservation = backend.reserve(8).unwrap();
     let first = backend.create_page().unwrap();
     let second = backend.create_page().unwrap();
     let mut mappings = Mappings::new(0, 8);
-    mappings
+    let mapping = mappings
         .map_next(&mut backend, &reservation, first, 4)
         .unwrap();
+    mappings.push(mapping, 4);
     let mut batch = Mappings::new(4, 8);
-    batch
+    let mapping = batch
         .map_next(&mut backend, &reservation, second, 4)
         .unwrap();
+    batch.push(mapping, 4);
 
     mappings.append(batch);
 
@@ -93,9 +113,10 @@ fn take_all_should_leave_none() {
     let reservation = backend.reserve(8).unwrap();
     let page = backend.create_page().unwrap();
     let mut mappings = Mappings::new(0, 8);
-    mappings
+    let mapping = mappings
         .map_next(&mut backend, &reservation, page, 4)
         .unwrap();
+    mappings.push(mapping, 4);
 
     let taken = mappings.take_all();
 
