@@ -1,4 +1,4 @@
-use flux_rs::attrs::spec;
+use flux_rs::attrs::{assoc, spec};
 
 mod error;
 pub mod mock;
@@ -36,6 +36,8 @@ pub use error::BackendError;
 /// backend operations have completed.
 ///
 /// A failed `wait` does not establish synchronization.
+// mapped_at(mapping, offset): the mapping sits at offset in its reservation
+#[assoc(fn mapped_at(mapping: Self::Mapping, offset: int) -> bool)]
 pub trait PageBackend {
     type Reservation;
     type Page;
@@ -86,6 +88,9 @@ pub trait PageBackend {
     ///
     /// On failure, no mapping is created and the original page
     /// is returned, remaining valid for reuse or release.
+    // the mapping it returns sits at offset
+    #[spec(fn(&mut Self, &Self::Reservation, offset: usize, Self::Page)
+        -> Result<Self::Mapping{m: Self::mapped_at(m, offset)}, (Self::Page, BackendError)>)]
     fn map(
         &mut self,
         reservation: &Self::Reservation,

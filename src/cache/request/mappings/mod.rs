@@ -47,8 +47,7 @@ impl<B: PageBackend> Mappings<B> {
         }
         match backend.map(reservation, self.end, page) {
             Ok(mapping) => {
-                self.list.push(mapping);
-                self.end += page_size;
+                self.push(mapping, page_size);
                 Ok(())
             }
             Err(error) => Err(error),
@@ -93,5 +92,14 @@ impl<B: PageBackend> Mappings<B> {
     #[cfg(test)]
     pub(in crate::cache) fn is_empty(&self) -> bool {
         self.list.is_empty()
+    }
+
+    // adds a mapping that sits exactly at the end, which then moves one page further
+    #[spec(fn(self: &strg Mappings<B>[@s, @e, @l], B::Mapping{m: B::mapped_at(m, e)},
+            page_size: usize{e + page_size <= l})
+        ensures self: Mappings<B>[s, e + page_size, l])]
+    fn push(&mut self, mapping: B::Mapping, page_size: usize) {
+        self.list.push(mapping);
+        self.end += page_size;
     }
 }
