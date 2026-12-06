@@ -46,7 +46,7 @@ The manager keeps three byte counts for each request, and they always satisfy `v
 ## Layout
 
 - [`src/cache/manager/`](src/cache/manager): the cache manager and its public methods.
-- [`src/cache/request/`](src/cache/request): one request. Its state and the work done on it are in `mod.rs`, the view an engine borrows is in `view.rs`, and its valid, prepared and reserved bytes are in `lengths/`.
+- [`src/cache/request/`](src/cache/request): one request. Its state and the work done on it are in `mod.rs`, the view an engine borrows is in `view.rs`, its mapped pages are in `mappings/`, and its valid, prepared and reserved bytes are in `lengths/`.
 - [`src/cache/pool.rs`](src/cache/pool.rs): the pool of unused pages, used by the manager and by each request.
 - [`src/backend/mod.rs`](src/backend/mod.rs): `PageBackend`, what the manager needs from a GPU.
 - [`src/backend/mock/`](src/backend/mock): a CPU backend with failure injection, for tests.

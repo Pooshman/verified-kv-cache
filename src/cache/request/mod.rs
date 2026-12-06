@@ -4,9 +4,13 @@ use crate::cache::pool::PagePool;
 use flux_rs::attrs::{refined_by, spec};
 
 mod lengths;
+mod mappings;
+#[cfg(test)]
+mod tests;
 mod view;
 pub use lengths::LengthError;
 use lengths::Lengths;
+use mappings::Mappings;
 pub use view::KvView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,10 +20,12 @@ pub(super) enum RequestStatus {
 }
 
 // refined by the request's lengths: valid, prepared, reserved
+// the mapped pages cover exactly the prepared bytes
 #[refined_by(v: int, p: int, r: int)]
 pub(super) struct RequestState<B: PageBackend> {
     pub(super) reservation: B::Reservation,
-    pub(super) mappings: Vec<B::Mapping>,
+    #[field(Mappings<B>[0, p, r])]
+    pub(super) mappings: Mappings<B>,
     pub(super) cleanup_mappings: Vec<B::Mapping>,
     #[field(Lengths[v, p, r])]
     pub(super) lengths: Lengths,
@@ -30,7 +36,7 @@ impl<B: PageBackend> RequestState<B> {
     pub(super) fn new(reservation: B::Reservation, capacity: usize) -> Self {
         RequestState {
             reservation,
-            mappings: Vec::new(),
+            mappings: Mappings::new(0, capacity),
             cleanup_mappings: Vec::new(),
             lengths: Lengths::empty(capacity),
             status: RequestStatus::Active,
@@ -66,24 +72,22 @@ impl<B: PageBackend> RequestState<B> {
         }
     }
 
-    /// Take one page for each page offset from `start` up to `end`.
-    /// Offsets are in bytes from the start of the reservation.
+    /// Take one page for each page between `start` and `end`.
     /// All or nothing: on failure, every page taken so far goes back to the pool.
-    // each page starts at or after start and ends at or before end
     #[spec(fn(&mut B, &mut PagePool<B>, page_size: usize, start: usize, end: usize{start <= end})
-        -> Result<Vec<(usize{o: start <= o && o + page_size <= end}, B::Page)>, CacheError>)]
+        -> Result<Vec<B::Page>, CacheError>)]
     pub(super) fn acquire_pages(
         backend: &mut B,
         pool: &mut PagePool<B>,
         page_size: usize,
         start: usize,
         end: usize,
-    ) -> Result<Vec<(usize, B::Page)>, CacheError> {
-        let mut pages: Vec<(usize, B::Page)> = Vec::new();
+    ) -> Result<Vec<B::Page>, CacheError> {
+        let mut pages: Vec<B::Page> = Vec::new();
         let mut offset = start;
         while page_size <= end - offset {
             match pool.take(backend) {
-                Ok(page) => pages.push((offset, page)),
+                Ok(page) => pages.push(page),
                 Err(error) => {
                     Self::put_back_pages(pool, pages);
                     return Err(CacheError::Backend(error));
@@ -94,35 +98,40 @@ impl<B: PageBackend> RequestState<B> {
         Ok(pages)
     }
 
-    fn put_back_pages(pool: &mut PagePool<B>, mut pages: Vec<(usize, B::Page)>) {
-        while let Some((_, page)) = pages.pop() {
+    fn put_back_pages(pool: &mut PagePool<B>, mut pages: Vec<B::Page>) {
+        while let Some(page) = pages.pop() {
             pool.put_back(page);
         }
     }
 
-    /// Map each page at its offset.
+    /// Map the pages one after another, from `prepared` up to `target_bytes`.
     // the lengths stay the same
-    // requires each page to start at or above prepared and below reserved
-    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>,
-            Vec<(usize{o: p <= o && o < r}, B::Page)>)
-        -> Result<Vec<B::Mapping>, CacheError>)]
-    pub(super) fn map_pages(
+    // on success the new mappings cover exactly prepared up to target_bytes
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Page>, page_size: usize,
+            target_bytes: usize{p <= target_bytes && target_bytes <= r})
+        -> Result<Mappings<B>[p, target_bytes, target_bytes], CacheError>)]
+    fn map_pages(
         &mut self,
         backend: &mut B,
         pool: &mut PagePool<B>,
-        mut pages: Vec<(usize, B::Page)>,
-    ) -> Result<Vec<B::Mapping>, CacheError> {
-        let mut new_mappings: Vec<B::Mapping> = Vec::new();
-        while let Some((offset, page)) = pages.pop() {
-            match backend.map(&self.reservation, offset, page) {
-                Ok(mapping) => new_mappings.push(mapping),
-                Err((page, map_error)) => {
-                    pool.put_back(page);
-                    Self::put_back_pages(pool, pages);
-                    self.unmap_all(backend, pool, new_mappings);
-                    return Err(CacheError::Backend(map_error));
-                }
+        mut pages: Vec<B::Page>,
+        page_size: usize,
+        target_bytes: usize,
+    ) -> Result<Mappings<B>, CacheError> {
+        let mut new_mappings = Mappings::new(self.lengths.prepared(), target_bytes);
+        while let Some(page) = pages.pop() {
+            if let Err((page, map_error)) =
+                new_mappings.map_next(backend, &self.reservation, page, page_size)
+            {
+                pool.put_back(page);
+                Self::put_back_pages(pool, pages);
+                self.unmap_all(backend, pool, new_mappings.into_list());
+                return Err(CacheError::Backend(map_error));
             }
+        }
+        if !new_mappings.is_complete() {
+            self.unmap_all(backend, pool, new_mappings.into_list());
+            return Err(CacheError::InvalidTarget);
         }
         Ok(new_mappings)
     }
@@ -131,36 +140,36 @@ impl<B: PageBackend> RequestState<B> {
     /// On failure the mappings are unmapped, or kept in `cleanup_mappings`
     /// when the wait fails.
     // the lengths stay the same
-    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Vec<B::Mapping>)
-        -> Result<Vec<B::Mapping>, CacheError>)]
-    pub(super) fn initialize_mappings(
+    #[spec(fn(&mut RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>, Mappings<B>[@s, @e, @l])
+        -> Result<Mappings<B>[s, e, l], CacheError>)]
+    fn initialize_mappings(
         &mut self,
         backend: &mut B,
         pool: &mut PagePool<B>,
-        mappings: Vec<B::Mapping>,
-    ) -> Result<Vec<B::Mapping>, CacheError> {
-        for mapping in &mappings {
+        mappings: Mappings<B>,
+    ) -> Result<Mappings<B>, CacheError> {
+        for mapping in mappings.iter() {
             if let Err(error) = backend.set_access(mapping) {
-                self.unmap_all(backend, pool, mappings);
+                self.unmap_all(backend, pool, mappings.into_list());
                 return Err(CacheError::Backend(error));
             }
         }
 
-        for mapping in &mappings {
+        for mapping in mappings.iter() {
             if let Err(clear_error) = backend.clear(mapping) {
                 match backend.wait() {
                     Ok(()) => {
-                        self.unmap_all(backend, pool, mappings);
+                        self.unmap_all(backend, pool, mappings.into_list());
                     }
                     Err(_) => {
-                        self.cleanup_mappings.extend(mappings);
+                        self.cleanup_mappings.extend(mappings.into_list());
                     }
                 }
                 return Err(CacheError::Backend(clear_error));
             }
         }
         if let Err(error) = backend.wait() {
-            self.cleanup_mappings.extend(mappings);
+            self.cleanup_mappings.extend(mappings.into_list());
             return Err(CacheError::Backend(error));
         }
         Ok(mappings)
@@ -189,9 +198,9 @@ impl<B: PageBackend> RequestState<B> {
         let additional_bytes = target_bytes - prepared;
         let pages = Self::acquire_pages(backend, pool, page_size, prepared, target_bytes)?;
 
-        let new_mappings = self.map_pages(backend, pool, pages)?;
+        let new_mappings = self.map_pages(backend, pool, pages, page_size, target_bytes)?;
         let new_mappings = self.initialize_mappings(backend, pool, new_mappings)?;
-        self.mappings.extend(new_mappings);
+        self.mappings.append(new_mappings);
         self.lengths
             .add_prepared(additional_bytes)
             .expect("validated target cannot exceed reserved capacity");
@@ -282,6 +291,11 @@ impl<B: PageBackend> RequestState<B> {
 
     /// Mark the request as releasing and unmap all of its pages.
     /// Mappings that fail to unmap are kept in `cleanup_mappings`.
+    // reserved stays the same
+    // once the pages are handed over for unmapping, nothing is prepared or valid
+    #[spec(fn(self: &strg RequestState<B>[@v, @p, @r], &mut B, &mut PagePool<B>)
+        -> Result<(), CacheError>
+        ensures self: RequestState<B>{s: s.r == r})]
     pub(super) fn release_pages(
         &mut self,
         backend: &mut B,
@@ -290,7 +304,8 @@ impl<B: PageBackend> RequestState<B> {
         self.status = RequestStatus::Releasing;
         backend.wait()?;
 
-        let mut mappings = std::mem::take(&mut self.mappings);
+        let mut mappings = self.mappings.take_all();
+        self.lengths = Lengths::empty(self.lengths.reserved());
         mappings.append(&mut self.cleanup_mappings);
 
         self.unmap_all(backend, pool, mappings);
