@@ -68,34 +68,6 @@ impl<B: PageBackend> CacheManager<B> {
         }
     }
 
-    fn ensure_running(&self) -> Result<(), CacheError> {
-        if self.status != ManagerStatus::Running {
-            return Err(CacheError::ShuttingDown);
-        }
-        Ok(())
-    }
-
-    fn generate_next_id(&mut self) -> Result<RequestId, CacheError> {
-        let id = next_id(&mut self.next_request_id).ok_or(CacheError::IdExhausted)?;
-        Ok(RequestId(id))
-    }
-
-    fn find_request_mut(
-        requests: &mut HashMap<RequestId, RequestState<B>>,
-        request_id: RequestId,
-    ) -> Result<&mut RequestState<B>, CacheError> {
-        requests
-            .get_mut(&request_id)
-            .ok_or(CacheError::UnknownRequest)
-    }
-
-    fn find_request(
-        requests: &HashMap<RequestId, RequestState<B>>,
-        request_id: RequestId,
-    ) -> Result<&RequestState<B>, CacheError> {
-        requests.get(&request_id).ok_or(CacheError::UnknownRequest)
-    }
-
     /// Reserves `capacity` bytes of address space for a new request.
     ///
     /// No memory is mapped until `prepare`.
@@ -285,5 +257,33 @@ impl<B: PageBackend> CacheManager<B> {
             stats.valid_bytes += request.lengths.valid();
         }
         stats
+    }
+
+    fn ensure_running(&self) -> Result<(), CacheError> {
+        if self.status != ManagerStatus::Running {
+            return Err(CacheError::ShuttingDown);
+        }
+        Ok(())
+    }
+
+    fn generate_next_id(&mut self) -> Result<RequestId, CacheError> {
+        let id = next_id(&mut self.next_request_id).ok_or(CacheError::IdExhausted)?;
+        Ok(RequestId(id))
+    }
+
+    fn find_request_mut(
+        requests: &mut HashMap<RequestId, RequestState<B>>,
+        request_id: RequestId,
+    ) -> Result<&mut RequestState<B>, CacheError> {
+        requests
+            .get_mut(&request_id)
+            .ok_or(CacheError::UnknownRequest)
+    }
+
+    fn find_request(
+        requests: &HashMap<RequestId, RequestState<B>>,
+        request_id: RequestId,
+    ) -> Result<&RequestState<B>, CacheError> {
+        requests.get(&request_id).ok_or(CacheError::UnknownRequest)
     }
 }
