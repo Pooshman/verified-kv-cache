@@ -40,10 +40,12 @@ pub use error::BackendError;
 // mapped_at(mapping, offset): the mapping sits at offset in its reservation
 // accessible(mapping): set_access succeeded on the mapping
 // cleared(mapping): clear succeeded on the mapping
+// idle(backend): every operation submitted to the backend has completed
 #[assoc(fn reserved(reservation: Self::Reservation) -> int)]
 #[assoc(fn mapped_at(mapping: Self::Mapping, offset: int) -> bool)]
 #[assoc(fn accessible(mapping: Self::Mapping) -> bool)]
 #[assoc(fn cleared(mapping: Self::Mapping) -> bool)]
+#[assoc(fn idle(backend: Self) -> bool)]
 pub trait PageBackend {
     type Reservation;
     type Page;
@@ -113,6 +115,9 @@ pub trait PageBackend {
     /// access the mapping.
     ///
     /// On failure, the mapping remains valid and can be retried.
+    // requires the backend to be idle, and leaves it idle
+    #[spec(fn(&mut Self{b: Self::idle(b)}, Self::Mapping)
+        -> Result<Self::Page, (Self::Mapping, BackendError)>)]
     fn unmap(
         &mut self,
         mapping: Self::Mapping,
@@ -189,6 +194,9 @@ pub trait PageBackend {
     ///
     /// On failure, outstanding operations may remain, and their
     /// associated mappings must not be reclaimed.
+    // on success the backend is idle
+    #[spec(fn(self: &strg Self) -> Result<(), BackendError>[#ok]
+        ensures self: Self{b: ok => Self::idle(b)})]
     fn wait(&mut self) -> Result<(), BackendError>;
 
     /// Releases an allocated physical page.
