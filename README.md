@@ -6,9 +6,9 @@ A Rust GPU KV-cache manager using CUDA virtual memory, with Rust ownership and F
 
 ![Target KV-cache architecture](docs/architecture.svg)
 
-[Project proposal (PDF)](docs/proposal.pdf) · [LaTeX source](docs/proposal.tex) · [Figure source](docs/fig-mapping.tex) · [Design log](docs/design-log.md)
+[Project paper (PDF)](docs/paper.pdf) · [Talk slides (PDF)](docs/slides.pdf) · [Project proposal (PDF)](docs/proposal.pdf) · [Design log](docs/design-log.md)
 
-Rebuild the proposal with `tectonic -X compile docs/proposal.tex`.
+Rebuild the paper or slides with `tectonic -X compile docs/paper.tex` or `tectonic -X compile docs/slides.tex`.
 
 ## Using the cache
 
@@ -50,7 +50,9 @@ The manager keeps three byte counts for each request, and they always satisfy `v
 - [`src/cache/pool.rs`](src/cache/pool.rs): the pool of unused pages, used by the manager and by each request.
 - [`src/backend/mod.rs`](src/backend/mod.rs): `PageBackend`, what the manager needs from a GPU.
 - [`src/backend/mock/`](src/backend/mock): a CPU backend with failure injection, for tests.
-- [`src/vmm.rs`](src/vmm.rs): the CUDA backend. It is the only file with `unsafe`.
+- [`src/vmm.rs`](src/vmm.rs): the CUDA backend (`219` prod LOC). It is the only file with `unsafe`.
+- [`examples/`](examples): RTX 4060 hardware hazard proofs (`a5_hazards.rs`), TLB/multi-tenant scaling microbenchmark (`a1_tlb_scaling.rs`), and multi-page decode benchmark (`e1_decode_bench.rs`), gated behind `--features cuda`.
+- [`scripts/plot_results.py`](scripts/plot_results.py): generates the PDF/PNG plots from the `a1_tlb_scaling` and `e1_decode_bench` CSV outputs.
 
 ## Checks
 
@@ -66,8 +68,11 @@ The last line builds the CUDA backend and its tests. It does not need a GPU.
 
 Flux checks all the code in `src/cache/`. Run it with `cargo flux` (Linux, with Flux installed).
 
-On an NVIDIA GPU with a CUDA driver, run the GPU tests with:
+On an NVIDIA GPU with a CUDA driver, run the GPU tests and hardware benchmarks with:
 
 ```sh
-cargo test --features cuda -- --ignored --nocapture
+cargo test --features cuda -- --ignored --nocapture --test-threads=1
+cargo run --release --features cuda --example a5_hazards
+cargo run --release --features cuda --example a1_tlb_scaling > a1_tlb_scaling.csv
+cargo run --release --features cuda --example e1_decode_bench > e1_decode_bench.csv
 ```
