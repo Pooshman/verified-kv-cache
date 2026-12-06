@@ -139,29 +139,25 @@ impl<B: PageBackend> RequestState<B> {
         pool: &mut PagePool<B>,
         mappings: Vec<B::Mapping>,
     ) -> Result<Vec<B::Mapping>, CacheError> {
-        let access_result = mappings
-            .iter()
-            .try_for_each(|mapping| backend.set_access(mapping));
-
-        if let Err(error) = access_result {
-            self.unmap_all(backend, pool, mappings);
-            return Err(CacheError::Backend(error));
+        for mapping in &mappings {
+            if let Err(error) = backend.set_access(mapping) {
+                self.unmap_all(backend, pool, mappings);
+                return Err(CacheError::Backend(error));
+            }
         }
 
-        let clear_result = mappings
-            .iter()
-            .try_for_each(|mapping| backend.clear(mapping));
-
-        if let Err(clear_error) = clear_result {
-            match backend.wait() {
-                Ok(()) => {
-                    self.unmap_all(backend, pool, mappings);
+        for mapping in &mappings {
+            if let Err(clear_error) = backend.clear(mapping) {
+                match backend.wait() {
+                    Ok(()) => {
+                        self.unmap_all(backend, pool, mappings);
+                    }
+                    Err(_) => {
+                        self.cleanup_mappings.extend(mappings);
+                    }
                 }
-                Err(_) => {
-                    self.cleanup_mappings.extend(mappings);
-                }
+                return Err(CacheError::Backend(clear_error));
             }
-            return Err(CacheError::Backend(clear_error));
         }
         if let Err(error) = backend.wait() {
             self.cleanup_mappings.extend(mappings);
