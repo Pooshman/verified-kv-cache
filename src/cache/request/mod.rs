@@ -20,9 +20,11 @@ pub(super) enum RequestStatus {
 }
 
 // refined by the request's lengths: valid, prepared, reserved
+// the reservation covers exactly the reserved bytes
 // the mapped pages cover exactly the prepared bytes
 #[refined_by(v: int, p: int, r: int)]
 pub(super) struct RequestState<B: PageBackend> {
+    #[field(B::Reservation{res: B::reserved(res) == r})]
     pub(super) reservation: B::Reservation,
     #[field(Mappings<B>[0, p, r])]
     pub(super) mappings: Mappings<B>,
@@ -33,6 +35,10 @@ pub(super) struct RequestState<B: PageBackend> {
 }
 
 impl<B: PageBackend> RequestState<B> {
+    // requires the reservation to cover capacity bytes
+    // the new request reserves capacity and has nothing prepared or valid
+    #[spec(fn(B::Reservation{res: B::reserved(res) == capacity}, capacity: usize)
+        -> RequestState<B>[0, 0, capacity])]
     pub(super) fn new(reservation: B::Reservation, capacity: usize) -> Self {
         RequestState {
             reservation,

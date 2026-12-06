@@ -36,7 +36,9 @@ pub use error::BackendError;
 /// backend operations have completed.
 ///
 /// A failed `wait` does not establish synchronization.
+// reserved(reservation): the number of bytes the reservation covers
 // mapped_at(mapping, offset): the mapping sits at offset in its reservation
+#[assoc(fn reserved(reservation: Self::Reservation) -> int)]
 #[assoc(fn mapped_at(mapping: Self::Mapping, offset: int) -> bool)]
 pub trait PageBackend {
     type Reservation;
@@ -62,6 +64,9 @@ pub trait PageBackend {
     /// On success, ownership of the reservation transfers to the caller.
     ///
     /// On failure, no reservation is created.
+    // the reservation it returns covers bytes
+    #[spec(fn(&mut Self, bytes: usize)
+        -> Result<Self::Reservation{res: Self::reserved(res) == bytes}, BackendError>)]
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, BackendError>;
 
     /// Returns the base address of a reservation.
@@ -137,6 +142,10 @@ pub trait PageBackend {
     /// The caller must call `wait()` before relying on the written data.
     ///
     /// On failure, the range may be partially written.
+    // requires the written bytes to lie inside the reservation
+    #[spec(fn(&mut Self, &Self::Reservation[@res], offset: usize, data: &[u8][@n])
+        -> Result<(), BackendError>
+        requires offset + n <= Self::reserved(res))]
     fn write_bytes(
         &mut self,
         reservation: &Self::Reservation,
@@ -151,6 +160,10 @@ pub trait PageBackend {
     /// Must complete synchronously.
     ///
     /// On failure, no data is returned.
+    // requires the read bytes to lie inside the reservation
+    #[spec(fn(&mut Self, &Self::Reservation[@res], offset: usize, length: usize)
+        -> Result<Vec<u8>, BackendError>
+        requires offset + length <= Self::reserved(res))]
     fn read_bytes(
         &mut self,
         reservation: &Self::Reservation,
@@ -178,6 +191,10 @@ pub trait PageBackend {
     ///
     /// On failure, the reservation remains valid and is returned
     /// in a state that permits another release attempt.
+    // on failure the reservation it hands back covers the same bytes
+    #[spec(fn(&mut Self, Self::Reservation[@res])
+        -> Result<(), (Self::Reservation{back: Self::reserved(back) == Self::reserved(res)},
+            BackendError)>)]
     fn free(
         &mut self,
         reservation: Self::Reservation,
