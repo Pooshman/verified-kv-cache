@@ -270,7 +270,9 @@ impl<B: PageBackend> RequestState<B> {
         }
         backend.write_bytes(&self.reservation, offset, data)?;
         backend.wait()?;
-        self.lengths.record_completed_prefix(end)?;
+        self.lengths
+            .record_completed_prefix(end)
+            .expect("validated end lies between valid and prepared");
         Ok(())
     }
 
