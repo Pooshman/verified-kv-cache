@@ -1,5 +1,13 @@
-use super::*;
+use crate::backend::{BackendError, PageBackend};
+use crate::cache::error::CacheError;
+use crate::cache::pool::PagePool;
 use flux_rs::attrs::{refined_by, spec};
+
+mod lengths;
+mod view;
+pub use lengths::LengthError;
+use lengths::Lengths;
+pub use view::KvView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RequestStatus {
@@ -214,6 +222,13 @@ impl<B: PageBackend> RequestState<B> {
         }
 
         Ok(())
+    }
+
+    pub(super) fn view(&self, backend: &B) -> KvView<'_, B> {
+        KvView {
+            address: backend.address(&self.reservation),
+            lengths: &self.lengths,
+        }
     }
 
     pub(super) fn commit(&mut self, backend: &mut B, bytes: usize) -> Result<(), CacheError> {

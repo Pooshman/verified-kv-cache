@@ -1,7 +1,8 @@
 mod error;
-mod lengths;
 mod manager;
+mod pool;
+mod request;
 
 pub use error::CacheError;
-pub use lengths::LengthError;
-pub use manager::{CacheManager, CacheStats, KvView, RequestId};
+pub use manager::{CacheManager, CacheStats, RequestId};
+pub use request::{KvView, LengthError};

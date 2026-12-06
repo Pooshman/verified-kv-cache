@@ -1,4 +1,4 @@
-use super::*;
+use crate::backend::{BackendError, PageBackend};
 
 pub(super) struct PagePool<B: PageBackend> {
     free: Vec<B::Page>,

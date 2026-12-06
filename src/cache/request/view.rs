@@ -1,4 +1,5 @@
-use super::*;
+use crate::backend::PageBackend;
+use crate::cache::request::lengths::Lengths;
 
 /// A request's base address together with its lengths.
 ///

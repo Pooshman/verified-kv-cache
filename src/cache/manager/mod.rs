@@ -1,18 +1,13 @@
-use crate::backend::{BackendError, PageBackend};
+use crate::backend::PageBackend;
 use crate::cache::error::CacheError;
-use crate::cache::lengths::{LengthError, Lengths};
-use crate::cache::manager::pool::PagePool;
+use crate::cache::pool::PagePool;
+use crate::cache::request::{KvView, RequestState};
 use crate::id::next_id;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-mod pool;
-mod request;
 #[cfg(test)]
 mod tests;
-mod view;
-use request::RequestState;
-pub use view::KvView;
 
 /// Identifies one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -138,10 +133,7 @@ impl<B: PageBackend> CacheManager<B> {
         self.ensure_running()?;
         let request = Self::find_request(&self.requests, request_id)?;
         request.ensure_usable()?;
-        Ok(KvView {
-            address: self.backend.address(&request.reservation),
-            lengths: &request.lengths,
-        })
+        Ok(request.view(&self.backend))
     }
 
     /// Marks the first `bytes` of the request as valid.

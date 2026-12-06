@@ -1,7 +1,8 @@
-use super::request::RequestStatus;
 use super::*;
+use crate::backend::BackendError;
 use crate::backend::BackendError::SynchronizationFailed;
 use crate::backend::mock::{MockBackend, MockOperation};
+use crate::cache::request::{LengthError, RequestStatus};
 
 #[test]
 fn manager_should_start_empty() {
