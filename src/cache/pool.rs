@@ -26,13 +26,33 @@ impl<B: PageBackend> PagePool<B> {
     }
 
     pub(super) fn release_free(&mut self, backend: &mut B) -> Result<(), BackendError> {
-        if self.free.is_empty() {
-            return Ok(());
-        }
+        let pages = std::mem::take(&mut self.free);
+        self.release_all(backend, pages)
+    }
 
+    /// Try the quarantined pages again; ones that still fail stay quarantined.
+    pub(super) fn retry_quarantined(&mut self, backend: &mut B) -> Result<(), BackendError> {
+        let pages = std::mem::take(&mut self.quarantined);
+        self.release_all(backend, pages)
+    }
+
+    pub(super) fn free_len(&self) -> usize {
+        self.free.len()
+    }
+
+    pub(super) fn quarantined_len(&self) -> usize {
+        self.quarantined.len()
+    }
+
+    /// Release each page. Pages that fail to release are quarantined.
+    fn release_all(
+        &mut self,
+        backend: &mut B,
+        mut pages: Vec<B::Page>,
+    ) -> Result<(), BackendError> {
         let mut first_error = None;
 
-        while let Some(page) = self.free.pop() {
+        while let Some(page) = pages.pop() {
             match backend.release(page) {
                 Ok(_) => {}
                 Err((page, err)) => {
@@ -45,38 +65,5 @@ impl<B: PageBackend> PagePool<B> {
             Some(error) => Err(error),
             None => Ok(()),
         }
-    }
-
-    /// Try the quarantined pages again; ones that still fail stay quarantined.
-    pub(super) fn retry_quarantined(&mut self, backend: &mut B) -> Result<(), BackendError> {
-        if self.quarantined.is_empty() {
-            return Ok(());
-        }
-
-        let mut first_error = None;
-        let mut failed_pages: Vec<B::Page> = Vec::new();
-
-        while let Some(page) = self.quarantined.pop() {
-            match backend.release(page) {
-                Ok(_) => {}
-                Err((page, err)) => {
-                    failed_pages.push(page);
-                    first_error.get_or_insert(err);
-                }
-            }
-        }
-        self.quarantined.extend(failed_pages);
-        match first_error {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
-    }
-
-    pub(super) fn free_len(&self) -> usize {
-        self.free.len()
-    }
-
-    pub(super) fn quarantined_len(&self) -> usize {
-        self.quarantined.len()
     }
 }
