@@ -23,6 +23,7 @@ include = [
     "src/cache/request/lengths/error.rs",
     "src/cache/request/lengths/mod.rs",
     "src/cache/request/mod.rs",
+    "src/cache/request/view.rs",
 ]
 
 [lints.clippy]
