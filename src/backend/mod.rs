@@ -99,6 +99,20 @@ pub trait PageBackend {
     ///
     /// On failure, no mapping is created and the original page
     /// is returned, remaining valid for reuse or release.
+    ///
+    /// Mapping moves the owned page, so double-mapping the same page is
+    /// rejected at compile time:
+    ///
+    /// ```compile_fail,E0382
+    /// use verified_kv_cache::backend::{PageBackend, mock::MockBackend};
+    ///
+    /// let mut backend = MockBackend::new(4096).unwrap();
+    /// let r1 = backend.reserve(4096).unwrap();
+    /// let r2 = backend.reserve(4096).unwrap();
+    /// let page = backend.create_page().unwrap();
+    /// let _m1 = backend.map(&r1, 0, page).unwrap();
+    /// let _m2 = backend.map(&r2, 0, page).unwrap();
+    /// ```
     // the mapping it returns sits at offset
     #[spec(fn(&mut Self, &Self::Reservation, offset: usize, Self::Page)
         -> Result<Self::Mapping{m: Self::mapped_at(m, offset)}, (Self::Page, BackendError)>)]
