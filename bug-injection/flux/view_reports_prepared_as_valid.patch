@@ -1,0 +1,13 @@
+Commit and view: the view reports `prepared` as `valid`.
+
+--- a/src/cache/request/view.rs
++++ b/src/cache/request/view.rs
+@@ -26,7 +26,7 @@
+     /// Bytes that hold committed data.
+     #[spec(fn(&KvView<B>[@v, @p, @r]) -> usize[v])]
+     pub fn valid(&self) -> usize {
+-        self.lengths.valid()
++        self.lengths.prepared()
+     }
+ 
+     /// Bytes that are mapped, cleared and safe to use.

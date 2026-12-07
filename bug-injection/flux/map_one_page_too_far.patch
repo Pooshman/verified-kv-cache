@@ -1,0 +1,13 @@
+Offsets: a page is mapped one page too far.
+
+--- a/src/cache/request/mappings/mod.rs
++++ b/src/cache/request/mappings/mod.rs
+@@ -47,7 +47,7 @@
+         if page_size > self.limit - self.end {
+             return Err((page, BackendError::MappingFailed));
+         }
+-        backend.map(reservation, self.end, page)
++        backend.map(reservation, self.end + page_size, page)
+     }
+ 
+     // adds a cleared mapping that sits exactly at the end, which then moves one page further

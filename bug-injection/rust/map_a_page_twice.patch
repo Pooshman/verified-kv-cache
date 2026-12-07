@@ -1,0 +1,13 @@
+A page is mapped once: the same page is passed to `map` twice. Expected error: E0382, use of moved value.
+
+--- a/src/cache/request/mappings/mod.rs
++++ b/src/cache/request/mappings/mod.rs
+@@ -47,6 +47,8 @@
+         if page_size > self.limit - self.end {
+             return Err((page, BackendError::MappingFailed));
+         }
++        let first = backend.map(reservation, self.end, page)?;
++        drop(first);
+         backend.map(reservation, self.end, page)
+     }
+ 

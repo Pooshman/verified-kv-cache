@@ -1,0 +1,13 @@
+Writes: `write` checks against `reserved` instead of `prepared`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -275,7 +275,7 @@
+         let Some(end) = offset.checked_add(data.len()) else {
+             return Err(CacheError::Length(LengthError::Overflow));
+         };
+-        if end > self.lengths.prepared() {
++        if end > self.lengths.reserved() {
+             return Err(CacheError::Length(LengthError::ExceedsPrepared));
+         }
+         backend.write_bytes(&self.reservation, offset, data)?;

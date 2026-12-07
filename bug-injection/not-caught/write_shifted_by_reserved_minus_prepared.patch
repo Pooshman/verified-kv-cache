@@ -1,0 +1,17 @@
+Write arguments: the write offset is shifted by `reserved - prepared`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -278,7 +278,11 @@
+         if end > self.lengths.prepared() {
+             return Err(CacheError::Length(LengthError::ExceedsPrepared));
+         }
+-        backend.write_bytes(&self.reservation, offset, data)?;
++        backend.write_bytes(
++            &self.reservation,
++            offset + (self.lengths.reserved() - self.lengths.prepared()),
++            data,
++        )?;
+         backend.wait()?;
+         self.lengths
+             .record_completed_prefix(end)

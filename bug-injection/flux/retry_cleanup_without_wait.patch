@@ -1,0 +1,13 @@
+Waiting: `retry_cleanup` without its `wait`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -228,8 +228,6 @@
+             return Ok(());
+         }
+ 
+-        backend.wait()?;
+-
+         let mappings = std::mem::take(&mut self.cleanup_mappings);
+ 
+         self.unmap_all(backend, pool, mappings);

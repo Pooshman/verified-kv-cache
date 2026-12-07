@@ -1,0 +1,18 @@
+Clearing: a mapping is added without being initialized.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -168,13 +168,6 @@
+                     return Err(CacheError::Backend(map_error));
+                 }
+             };
+-            if let Err(error) = Self::initialize_mapping(backend, &mapping) {
+-                Self::put_back_pages(pool, pages);
+-                let mut mappings = new_mappings.into_list();
+-                mappings.push(mapping);
+-                self.discard_mappings(backend, pool, mappings);
+-                return Err(CacheError::Backend(error));
+-            }
+             new_mappings.push(mapping, page_size);
+         }
+         if !new_mappings.is_complete() {

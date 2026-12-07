@@ -1,0 +1,12 @@
+Waiting: `write` without its `wait`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -279,7 +279,6 @@
+             return Err(CacheError::Length(LengthError::ExceedsPrepared));
+         }
+         backend.write_bytes(&self.reservation, offset, data)?;
+-        backend.wait()?;
+         self.lengths
+             .record_completed_prefix(end)
+             .expect("validated end lies between valid and prepared");

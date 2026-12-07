@@ -1,0 +1,16 @@
+Waiting: mappings are discarded without a `wait`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -132,10 +132,7 @@
+         pool: &mut PagePool<B>,
+         mappings: Vec<B::Mapping>,
+     ) {
+-        match backend.wait() {
+-            Ok(()) => self.unmap_all(backend, pool, mappings),
+-            Err(_) => self.cleanup_mappings.extend(mappings),
+-        }
++        self.unmap_all(backend, pool, mappings);
+     }
+ 
+     /// Map the pages one after another, from `prepared` up to `target_bytes`,

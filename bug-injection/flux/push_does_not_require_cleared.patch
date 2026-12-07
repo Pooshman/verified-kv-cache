@@ -1,0 +1,13 @@
+Clearing: `push` no longer requires a cleared mapping.
+
+--- a/src/cache/request/mappings/mod.rs
++++ b/src/cache/request/mappings/mod.rs
+@@ -51,7 +51,7 @@
+     }
+ 
+     // adds a cleared mapping that sits exactly at the end, which then moves one page further
+-    #[spec(fn(self: &strg Mappings<B>[@s, @e, @l], B::Mapping{m: B::mapped_at(m, e) && B::cleared(m)},
++    #[spec(fn(self: &strg Mappings<B>[@s, @e, @l], B::Mapping{m: B::mapped_at(m, e)},
+             page_size: usize{e + page_size <= l})
+         ensures self: Mappings<B>[s, e + page_size, l])]
+     pub(super) fn push(&mut self, mapping: B::Mapping, page_size: usize) {

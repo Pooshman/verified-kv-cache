@@ -1,0 +1,13 @@
+Clearing: `clear` is skipped.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -117,7 +117,7 @@
+         ensures ok => B::cleared(m))]
+     fn initialize_mapping(backend: &mut B, mapping: &B::Mapping) -> Result<(), BackendError> {
+         backend.set_access(mapping)?;
+-        backend.clear(mapping)
++        Ok(())
+     }
+ 
+     /// Wait for the clears to finish, then unmap the mappings.

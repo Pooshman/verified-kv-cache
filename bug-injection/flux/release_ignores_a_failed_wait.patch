@@ -1,0 +1,13 @@
+Waiting: `release_pages` ignores a failed `wait`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -322,7 +322,7 @@
+         pool: &mut PagePool<B>,
+     ) -> Result<(), CacheError> {
+         self.status = RequestStatus::Releasing;
+-        backend.wait()?;
++        let _ = backend.wait();
+ 
+         let mut mappings = self.mappings.take_all();
+         self.lengths = Lengths::empty(self.lengths.reserved());

@@ -1,0 +1,14 @@
+Offsets: the check that a page fits before the limit is removed.
+
+--- a/src/cache/request/mappings/mod.rs
++++ b/src/cache/request/mappings/mod.rs
+@@ -44,9 +44,6 @@
+         page: B::Page,
+         page_size: usize,
+     ) -> Result<B::Mapping, (B::Page, BackendError)> {
+-        if page_size > self.limit - self.end {
+-            return Err((page, BackendError::MappingFailed));
+-        }
+         backend.map(reservation, self.end, page)
+     }
+ 

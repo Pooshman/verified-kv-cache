@@ -1,0 +1,14 @@
+Reads: `read` no longer checks that it ends inside `valid`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -299,9 +299,6 @@
+         let Some(end) = offset.checked_add(length) else {
+             return Err(CacheError::Length(LengthError::Overflow));
+         };
+-        if end > self.lengths.valid() {
+-            return Err(CacheError::Length(LengthError::ExceedsValid));
+-        }
+         let bytes = backend.read_bytes(&self.reservation, offset, length)?;
+         backend.wait()?;
+         Ok(bytes)

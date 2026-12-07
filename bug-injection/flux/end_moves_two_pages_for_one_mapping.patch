@@ -1,0 +1,12 @@
+Offsets: `end` moves two pages for one mapping.
+
+--- a/src/cache/request/mappings/mod.rs
++++ b/src/cache/request/mappings/mod.rs
+@@ -57,6 +57,7 @@
+     pub(super) fn push(&mut self, mapping: B::Mapping, page_size: usize) {
+         self.list.push(mapping);
+         self.end += page_size;
++        self.end += page_size;
+     }
+ 
+     // true when the pages reach the limit

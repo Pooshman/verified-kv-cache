@@ -1,0 +1,14 @@
+Lengths: `add_prepared` no longer checks the result against `reserved`.
+
+--- a/src/cache/request/lengths/mod.rs
++++ b/src/cache/request/lengths/mod.rs
+@@ -40,9 +40,6 @@
+             return Err(LengthError::Overflow);
+         }
+         let result = self.prepared + bytes;
+-        if result > self.reserved {
+-            return Err(LengthError::ExceedsReserved);
+-        }
+         self.prepared = result;
+         Ok(())
+     }

@@ -1,0 +1,13 @@
+Reads: `read` asks the backend for one byte too many.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -302,7 +302,7 @@
+         if end > self.lengths.valid() {
+             return Err(CacheError::Length(LengthError::ExceedsValid));
+         }
+-        let bytes = backend.read_bytes(&self.reservation, offset, length)?;
++        let bytes = backend.read_bytes(&self.reservation, offset, length + 1)?;
+         backend.wait()?;
+         Ok(bytes)
+     }

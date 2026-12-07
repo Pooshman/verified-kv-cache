@@ -1,0 +1,13 @@
+Reservation: a request is created with a capacity other than the one reserved.
+
+--- a/src/cache/manager/mod.rs
++++ b/src/cache/manager/mod.rs
+@@ -73,7 +73,7 @@
+         }
+         let request_id = self.generate_next_id()?;
+         let reservation = self.backend.reserve(capacity)?;
+-        let state = RequestState::new(reservation, capacity);
++        let state = RequestState::new(reservation, 0);
+         self.requests.insert(request_id, state);
+         Ok(request_id)
+     }

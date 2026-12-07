@@ -1,0 +1,12 @@
+Arithmetic: `stats` adds without a cap.
+
+--- a/src/cache/manager/mod.rs
++++ b/src/cache/manager/mod.rs
+@@ -284,5 +284,5 @@
+ 
+ /// Adds `amount` to `total`, stopping at `usize::MAX` instead of overflowing.
+ fn add_capped(total: &mut usize, amount: usize) {
+-    *total = total.saturating_add(amount);
+-}
++    *total += amount;
++}
