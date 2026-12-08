@@ -2,17 +2,15 @@
 
 CSE 291Y (Fall 2026) research project by Purush Ram and Abdulaziz Aldhalaan.
 
-A Rust GPU KV-cache manager using CUDA virtual memory, with Rust ownership and Flux refinement types for memory isolation. The cache manager and its CUDA backend are implemented. Connecting them to an inference engine is in progress.
+A Rust GPU KV-cache manager built on CUDA virtual memory (`cuMem*`), using Rust ownership and [Flux](https://github.com/flux-rs/flux) refinement types to enforce per-request isolation, page zeroing on reuse, synchronization ordering, and byte bounds.
 
 ![Target KV-cache architecture](docs/architecture.svg)
 
-[Project proposal (PDF)](docs/proposal.pdf) · [LaTeX source](docs/proposal.tex) · [Figure source](docs/fig-mapping.tex) · [Design log](docs/design-log.md)
-
-Rebuild the proposal with `tectonic -X compile docs/proposal.tex`.
+[Project proposal (PDF)](docs/proposal.pdf) · [Proposal source](docs/proposal.tex) · [Benchmarks](benchmarks/README.md)
 
 ## Using the cache
 
-Each request gets its own range of address space. Pages are mapped and cleared as the request grows, so a request never sees another request's data.
+Each request gets its own range of virtual address space. Physical pages are mapped, granted access, and cleared before their bytes become visible, so a request never sees another request's residual data.
 
 ```rust
 use verified_kv_cache::CacheManager;
@@ -35,22 +33,25 @@ cache.release_request(request_id).unwrap();
 cache.shutdown().unwrap();
 ```
 
-`MockBackend` runs on the CPU. On a GPU, use `vmm::VmmContext` with the `cuda` feature.
+`MockBackend` runs on the CPU with fault injection. On an NVIDIA GPU, use `vmm::VmmContext` with the `cuda` feature.
 
-The manager keeps three byte counts for each request, and they always satisfy `valid <= prepared <= reserved`:
+The manager tracks three byte counts for each request, satisfying `valid <= prepared <= reserved`:
 
 - `reserved`: the most the request may ever use.
-- `prepared`: mapped, cleared and safe to use.
-- `valid`: holds committed data.
+- `prepared`: mapped, cleared, and safe to write.
+- `valid`: committed data ready to read.
 
 ## Layout
 
-- [`src/cache/manager/`](src/cache/manager): the cache manager and its public methods.
-- [`src/cache/request/`](src/cache/request): one request. Its state and the work done on it are in `mod.rs`, the view an engine borrows is in `view.rs`, its mapped pages are in `mappings/`, and its valid, prepared and reserved bytes are in `lengths/`.
-- [`src/cache/pool.rs`](src/cache/pool.rs): the pool of unused pages, used by the manager and by each request.
-- [`src/backend/mod.rs`](src/backend/mod.rs): `PageBackend`, what the manager needs from a GPU.
-- [`src/backend/mock/`](src/backend/mock): a CPU backend with failure injection, for tests.
-- [`src/vmm.rs`](src/vmm.rs): the CUDA backend. It is the only file with `unsafe`.
+- [`src/cache/manager/`](src/cache/manager): `CacheManager` and its public API.
+- [`src/cache/request/`](src/cache/request): per-request state (`mod.rs`), borrow-scoped view (`view.rs`), mapped pages (`mappings/`), and byte bounds (`lengths/`).
+- [`src/cache/pool.rs`](src/cache/pool.rs): free and quarantined page pool.
+- [`src/backend/mod.rs`](src/backend/mod.rs): `PageBackend` trait and Flux `#[assoc]` backend contracts.
+- [`src/backend/mock/`](src/backend/mock): CPU backend with failure injection for unit tests.
+- [`src/vmm.rs`](src/vmm.rs): CUDA VMM backend (206 prod LOC, 14 `unsafe` blocks; the only file in `src/` with `unsafe`).
+- [`bug-injection/`](bug-injection): planted-bug test suite and runner (`bug-injection/check.sh`).
+- [`examples/`](examples): CUDA VMM hazard reproducer (`vmm_hazards.rs`) and TLB/bandwidth sweep (`tlb_scaling.rs`).
+- [`benchmarks/`](benchmarks): `Qwen2.5-0.5B-Instruct` Triton GQA benchmark comparing Static 4K, PagedAttention (16-token blocks), Microsoft `vattention`, and `verified-kv-cache`, plus saved RTX 4060 results and plotting script.
 
 ## Checks
 
@@ -62,12 +63,17 @@ cargo clippy -- -D warnings
 cargo clippy --features cuda --all-targets -- -D warnings
 ```
 
-The last line builds the CUDA backend and its tests. It does not need a GPU.
+Flux checks all modules in `src/cache/` under strict overflow checking:
 
-Flux checks all the code in `src/cache/`. Run it with `cargo flux` (Linux, with Flux installed).
+```sh
+cargo flux
+./bug-injection/check.sh
+```
 
-On an NVIDIA GPU with a CUDA driver, run the GPU tests with:
+On an NVIDIA GPU with a CUDA driver:
 
 ```sh
 cargo test --features cuda -- --ignored --nocapture
+cargo run --release --features cuda --example vmm_hazards
+cargo run --release --features cuda --example tlb_scaling > benchmarks/results/tlb_scaling.csv
 ```
