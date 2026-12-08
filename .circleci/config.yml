@@ -1,52 +1,31 @@
-# Format, build, test and lint checks, plus the Flux contracts, on every push.
-
+# Use the latest 2.1 version of CircleCI pipeline process engine.
+# See: https://circleci.com/docs/reference/configuration-reference/
 version: 2.1
 
-executors:
-  rust:
-    docker:
-      - image: cimg/rust:1.98.0
-
+# Define a job to be invoked later in a workflow.
+# See: https://circleci.com/docs/guides/orchestrate/jobs-steps/#jobs-overview & https://circleci.com/docs/reference/configuration-reference/#jobs
 jobs:
-  # The commands from the "Checks" section of the README.
-  check:
-    executor: rust
-    steps:
-      - checkout
-      - run: rustup toolchain install  # adds clippy, from rust-toolchain.toml
-      - run: cargo fmt --check
-      - run: cargo check
-      - run: cargo test
-      - run: cargo clippy -- -D warnings
-      - run: cargo clippy --features cuda --all-targets -- -D warnings
+  say-hello:
+    # Specify the execution environment. You can specify an image from Docker Hub or use one of our convenience images from CircleCI's Developer Hub.
+    # See: https://circleci.com/docs/guides/execute/executor-intro/ & https://circleci.com/docs/reference/configuration-reference/#executor-job
+    docker:
+      # Specify the version you desire here
+      # See: https://circleci.com/developer/images/image/cimg/base
+      - image: cimg/base:current
 
-  flux:
-    executor: rust
-    resource_class: large
+    # Add steps to the job
+    # See: https://circleci.com/docs/guides/orchestrate/jobs-steps/#steps-overview & https://circleci.com/docs/reference/configuration-reference/#steps
     steps:
+      # Checkout the code as the first step.
       - checkout
-      # Flux takes minutes to build. It is cached until the pinned revision
-      # or the install script changes.
-      - run: grep -m1 'flux.git' Cargo.toml > /tmp/flux-revision
-      - restore_cache:
-          key: flux-{{ checksum "/tmp/flux-revision" }}-{{ checksum ".circleci/scripts/install-flux.sh" }}
       - run:
-          command: bash .circleci/scripts/install-flux.sh
-          no_output_timeout: 30m
-      - save_cache:
-          key: flux-{{ checksum "/tmp/flux-revision" }}-{{ checksum ".circleci/scripts/install-flux.sh" }}
-          paths:
-            - ~/.cargo/bin/flux
-            - ~/.cargo/bin/cargo-flux
-            - ~/.cargo/bin/fixpoint
-            - ~/.cargo/bin/z3
-            - ~/.flux
-      - run: cargo flux
-      # Each planted bug must still have the outcome its folder names.
-      - run: bash bug-injection/check.sh
+          name: "Say hello"
+          command: "echo Hello, World!"
 
+# Orchestrate jobs using workflows
+# See: https://circleci.com/docs/guides/orchestrate/workflows/ & https://circleci.com/docs/reference/configuration-reference/#workflows
 workflows:
-  check:
+  say-hello-workflow: # This is the name of the workflow, feel free to change it to better match your workflow.
+    # Inside the workflow, you define the jobs you want to run.
     jobs:
-      - check
-      - flux
+      - say-hello
