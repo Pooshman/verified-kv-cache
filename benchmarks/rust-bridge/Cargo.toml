@@ -1,0 +1,11 @@
+[package]
+name = "verified_kv_bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+verified-kv-cache = { path = "../..", features = ["cuda"] }

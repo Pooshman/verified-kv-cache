@@ -1,2 +1,6 @@
 /target/
+/benchmarks/rust-bridge/target/
+/benchmarks/rust-bridge/Cargo.lock
+/benchmarks/*.so
+__pycache__/
 .DS_Store
