@@ -1,0 +1,13 @@
+Nothing is lost: the pool drops a page that is returned to it.
+
+--- a/src/cache/pool.rs
++++ b/src/cache/pool.rs
+@@ -22,7 +22,7 @@
+     }
+ 
+     pub(super) fn put_back(&mut self, page: B::Page) {
+-        self.free.push(page);
++        drop(page);
+     }
+ 
+     pub(super) fn release_free(&mut self, backend: &mut B) -> Result<(), BackendError> {

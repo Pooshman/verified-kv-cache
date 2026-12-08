@@ -1,0 +1,13 @@
+Page size: `prepare` uses a constant page size, not the backend's.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -200,7 +200,7 @@
+         pool: &mut PagePool<B>,
+         target_bytes: usize,
+     ) -> Result<(), CacheError> {
+-        let page_size = backend.page_bytes();
++        let page_size = 8;
+         let prepared = self.lengths.prepared();
+         if !target_bytes.is_multiple_of(page_size) || target_bytes > self.lengths.reserved() {
+             return Err(CacheError::InvalidTarget);

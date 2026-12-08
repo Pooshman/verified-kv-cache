@@ -1,0 +1,14 @@
+Lengths: `record_completed_prefix` lets `valid` shrink.
+
+--- a/src/cache/request/lengths/mod.rs
++++ b/src/cache/request/lengths/mod.rs
+@@ -53,9 +53,6 @@
+         ensures ok == (v <= bytes && bytes <= p),
+                 self: Lengths[if ok { bytes } else { v }, p, r])]
+     pub(super) fn record_completed_prefix(&mut self, bytes: usize) -> Result<(), LengthError> {
+-        if bytes < self.valid {
+-            return Err(LengthError::ShrinksValid);
+-        }
+         if bytes > self.prepared {
+             return Err(LengthError::ExceedsPrepared);
+         }

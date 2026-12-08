@@ -1,0 +1,14 @@
+Prepared and the pages: pages are added without `prepared` growing.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -213,9 +213,6 @@
+ 
+         let new_mappings = self.map_pages(backend, pool, pages, page_size, target_bytes)?;
+         self.mappings.append(new_mappings);
+-        self.lengths
+-            .add_prepared(additional_bytes)
+-            .expect("validated target cannot exceed reserved capacity");
+         Ok(())
+     }
+ 

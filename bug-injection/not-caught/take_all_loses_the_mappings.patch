@@ -1,0 +1,16 @@
+Nothing is lost: `take_all` returns an empty list.
+
+--- a/src/cache/request/mappings/mod.rs
++++ b/src/cache/request/mappings/mod.rs
+@@ -78,10 +78,8 @@
+     #[spec(fn(self: &strg Mappings<B>[@s, @e, @l]) -> Vec<B::Mapping>
+         ensures self: Mappings<B>[s, s, l])]
+     pub(super) fn take_all(&mut self) -> Vec<B::Mapping> {
+-        let mut mappings = Vec::new();
+-        mappings.append(&mut self.list);
+         self.end = self.start;
+-        mappings
++        Vec::new()
+     }
+ 
+     pub(super) fn into_list(self) -> Vec<B::Mapping> {

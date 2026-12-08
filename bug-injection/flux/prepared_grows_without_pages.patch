@@ -1,0 +1,12 @@
+Prepared and the pages: `prepared` grows without the new pages being added.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -212,7 +212,6 @@
+         let pages = Self::acquire_pages(backend, pool, page_size, prepared, target_bytes)?;
+ 
+         let new_mappings = self.map_pages(backend, pool, pages, page_size, target_bytes)?;
+-        self.mappings.append(new_mappings);
+         self.lengths
+             .add_prepared(additional_bytes)
+             .expect("validated target cannot exceed reserved capacity");

@@ -1,0 +1,15 @@
+Waiting: no `wait` after the clears.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -181,10 +181,6 @@
+             self.discard_mappings(backend, pool, new_mappings.into_list());
+             return Err(CacheError::InvalidTarget);
+         }
+-        if let Err(error) = backend.wait() {
+-            self.cleanup_mappings.extend(new_mappings.into_list());
+-            return Err(CacheError::Backend(error));
+-        }
+         Ok(new_mappings)
+     }
+ 

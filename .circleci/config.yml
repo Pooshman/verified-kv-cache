@@ -42,6 +42,8 @@ jobs:
             - ~/.cargo/bin/z3
             - ~/.flux
       - run: cargo flux
+      # Each planted bug must still have the outcome its folder names.
+      - run: bash bug-injection/check.sh
 
 workflows:
   check:

@@ -1,0 +1,13 @@
+Waiting: mappings are unmapped after a failed `wait`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -134,7 +134,7 @@
+     ) {
+         match backend.wait() {
+             Ok(()) => self.unmap_all(backend, pool, mappings),
+-            Err(_) => self.cleanup_mappings.extend(mappings),
++            Err(_) => self.unmap_all(backend, pool, mappings),
+         }
+     }
+ 

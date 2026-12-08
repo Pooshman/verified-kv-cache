@@ -1,0 +1,13 @@
+Manager: the manager passes target 0 to `prepare`.
+
+--- a/src/cache/manager/mod.rs
++++ b/src/cache/manager/mod.rs
+@@ -89,7 +89,7 @@
+         self.ensure_running()?;
+         let request = Self::find_request_mut(&mut self.requests, request_id)?;
+         request.ensure_usable()?;
+-        request.prepare(&mut self.backend, &mut self.pool, target_bytes)
++        request.prepare(&mut self.backend, &mut self.pool, 0)
+     }
+ 
+     /// Retries the unmapping that a failed `prepare` left unfinished.

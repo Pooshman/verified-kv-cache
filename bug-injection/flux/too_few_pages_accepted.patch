@@ -1,0 +1,15 @@
+Offsets: a batch with too few pages is accepted.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -177,10 +177,6 @@
+             }
+             new_mappings.push(mapping, page_size);
+         }
+-        if !new_mappings.is_complete() {
+-            self.discard_mappings(backend, pool, new_mappings.into_list());
+-            return Err(CacheError::InvalidTarget);
+-        }
+         if let Err(error) = backend.wait() {
+             self.cleanup_mappings.extend(new_mappings.into_list());
+             return Err(CacheError::Backend(error));

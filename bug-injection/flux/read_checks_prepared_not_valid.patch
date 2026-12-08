@@ -1,0 +1,13 @@
+Reads: `read` checks against `prepared` instead of `valid`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -299,7 +299,7 @@
+         let Some(end) = offset.checked_add(length) else {
+             return Err(CacheError::Length(LengthError::Overflow));
+         };
+-        if end > self.lengths.valid() {
++        if end > self.lengths.prepared() {
+             return Err(CacheError::Length(LengthError::ExceedsValid));
+         }
+         let bytes = backend.read_bytes(&self.reservation, offset, length)?;

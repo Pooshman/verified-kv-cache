@@ -1,0 +1,13 @@
+Prepared and the pages: `prepare` accepts a target past `reserved`.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -202,7 +202,7 @@
+     ) -> Result<(), CacheError> {
+         let page_size = backend.page_bytes();
+         let prepared = self.lengths.prepared();
+-        if !target_bytes.is_multiple_of(page_size) || target_bytes > self.lengths.reserved() {
++        if !target_bytes.is_multiple_of(page_size) {
+             return Err(CacheError::InvalidTarget);
+         }
+         if target_bytes <= prepared {

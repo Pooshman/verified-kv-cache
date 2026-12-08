@@ -1,0 +1,13 @@
+Nothing is lost: a mapping that failed to unmap is dropped.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -73,7 +73,7 @@
+             match backend.unmap(mapping) {
+                 Ok(page) => pool.put_back(page),
+                 Err((mapping, _)) => {
+-                    self.cleanup_mappings.push(mapping);
++                    drop(mapping);
+                 }
+             }
+         }

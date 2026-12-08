@@ -1,0 +1,12 @@
+Prepared and the pages: `release_pages` keeps the old lengths after handing the pages over.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -325,7 +325,6 @@
+         backend.wait()?;
+ 
+         let mut mappings = self.mappings.take_all();
+-        self.lengths = Lengths::empty(self.lengths.reserved());
+         mappings.append(&mut self.cleanup_mappings);
+ 
+         self.unmap_all(backend, pool, mappings);

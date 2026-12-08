@@ -1,0 +1,12 @@
+Clearing: `set_access` is skipped.
+
+--- a/src/cache/request/mod.rs
++++ b/src/cache/request/mod.rs
+@@ -116,7 +116,6 @@
+     #[spec(fn(&mut B, &B::Mapping[@m]) -> Result<(), BackendError>[#ok]
+         ensures ok => B::cleared(m))]
+     fn initialize_mapping(backend: &mut B, mapping: &B::Mapping) -> Result<(), BackendError> {
+-        backend.set_access(mapping)?;
+         backend.clear(mapping)
+     }
+ 
